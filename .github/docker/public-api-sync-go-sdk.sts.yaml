@@ -1,0 +1,11 @@
+# Lets the Sync Go SDK workflow of docker/public-api (.github/workflows/sync-go-sdk.yml), run from its main
+# branch, commit the Go SDK to this repository.
+apiVersion: v1
+issuer: https://token.actions.githubusercontent.com
+subject: repo:docker/public-api:ref:refs/heads/main
+claim_pattern:
+  repository_id: '1420396623'
+  job_workflow_ref: 'docker/public-api/\.github/workflows/sync-go-sdk\.yml@refs/heads/main'
+
+permissions:
+  contents: write
