@@ -61,7 +61,7 @@ See [`go/README.md`](go/README.md) for using Docker Cloud from Go, and [`example
 
 ## Feedback
 
-Report issues at [docker/sbx-releases](https://github.com/docker/sbx-releases/issues), with `[API]` in the title.
+Report issues with the Docker Sandboxes API or the SDKs in [this repository's issue tracker](https://github.com/docker/sandbox-sdk/issues).
 
 ## License
 
