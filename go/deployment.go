@@ -30,7 +30,7 @@ func newDeployment(apiBaseURL, hubLoginURL, apiBaseURLName, hubLoginURLName stri
 func productionDeployment() deployment {
 	return deployment{
 		apiBaseURL:  "https://public-api.docker.com",
-		hubLoginURL: "https://hub.docker.com/v2/users/login",
+		hubLoginURL: "https://hub.docker.com/v2/auth/token",
 	}
 }
 

@@ -10,7 +10,7 @@ type Auth struct {
 	tokenSource func(deployment, *http.Client) (TokenSource, error) // a closure, so that no format of an Auth prints a PAT
 }
 
-// PATAuth authenticates with a username and a PAT, exchanged for a token at the deployment's Hub login endpoint.
+// PATAuth authenticates with a username and a PAT, exchanged for a token at the deployment's Hub create-access-token endpoint (/v2/auth/token).
 func PATAuth(username, pat string) Auth {
 	return Auth{tokenSource: func(d deployment, client *http.Client) (TokenSource, error) {
 		return newPATSource(d, username, pat, client)

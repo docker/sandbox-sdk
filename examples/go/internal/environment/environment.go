@@ -13,7 +13,7 @@ import (
 
 const (
 	productionAPIBaseURL  = "https://public-api.docker.com"
-	productionHubLoginURL = "https://hub.docker.com/v2/users/login"
+	productionHubLoginURL = "https://hub.docker.com/v2/auth/token"
 )
 
 // TargetsLocalDaemon reports whether EXAMPLES_SOCKET or EXAMPLES_LOCAL is set, which makes NewClient build a client of the local daemon.

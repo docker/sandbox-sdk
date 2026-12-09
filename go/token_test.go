@@ -113,13 +113,13 @@ func newHub(t *testing.T, status int, token string, inspect func(*http.Request, 
 			inspect(r, body)
 		}
 		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
+		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": token})
 	})
 }
 
 func newPATClient(t *testing.T, api, hub *httptest.Server) *sandbox.Client {
 	t.Helper()
-	client, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithEndpoints(api.URL, hub.URL+"/v2/users/login"), sandbox.WithHTTPClient(api.Client()))
+	client, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithEndpoints(api.URL, hub.URL+"/v2/auth/token"), sandbox.WithHTTPClient(api.Client()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,9 +145,9 @@ func TestPATSourceExchangesCredentialsAtHubLogin(t *testing.T) {
 
 	callFeatures(t, newPATClient(t, api, hub), 1)
 
-	if loginRequest.method != http.MethodPost || loginRequest.path != "/v2/users/login" ||
+	if loginRequest.method != http.MethodPost || loginRequest.path != "/v2/auth/token" ||
 		loginRequest.contentType != "application/json" || loginRequest.authorization != "" ||
-		loginRequest.body["username"] != "robot" || loginRequest.body["password"] != "pat-secret" {
+		len(loginRequest.body) != 2 || loginRequest.body["identifier"] != "robot" || loginRequest.body["secret"] != "pat-secret" {
 		t.Fatalf("login request = %+v", loginRequest)
 	}
 	if bearer != "Bearer "+jwt {
@@ -178,7 +178,7 @@ func TestPATSourceRefreshesBeforeExpiry(t *testing.T) {
 			close(refreshing)
 			<-release
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"token": first})
+		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": first})
 	})
 	t.Cleanup(func() { close(release) })
 	var mu sync.Mutex
@@ -214,11 +214,27 @@ func TestPATLoginFailureReportsStatusWithoutSecret(t *testing.T) {
 	}
 }
 
+func TestPATLoginAnswerWithoutAnAccessTokenIsAnError(t *testing.T) {
+	hub := newAPI(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": fakeJWT(time.Now().Add(time.Hour))})
+	})
+	api, requests := countingAPI(t)
+
+	_, err := newPATClient(t, api, hub).Features.Get(context.Background())
+
+	if err == nil || !strings.Contains(err.Error(), "without an access token") {
+		t.Fatalf("error = %v, want the missing access token error", err)
+	}
+	if requests.Load() != 0 {
+		t.Fatal("a request was sent without a token")
+	}
+}
+
 func TestPATLoginRedirectIsAnErrorAndPATIsNotForwarded(t *testing.T) {
 	var targetHits atomic.Int32
 	target := newAPI(t, func(http.ResponseWriter, *http.Request) { targetHits.Add(1) })
 	hub := newAPI(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/v2/users/login", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, target.URL+"/v2/auth/token", http.StatusTemporaryRedirect)
 	})
 	api, requests := countingAPI(t)
 
