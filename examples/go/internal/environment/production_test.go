@@ -25,7 +25,7 @@ func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error
 	r.mu.Unlock()
 	body := `{"actions":{}}`
 	if req.Method == http.MethodPost {
-		body = `{"token":"e30.e30.sig"}`
+		body = `{"access_token":"e30.e30.sig"}`
 	}
 	return &http.Response{
 		StatusCode: http.StatusOK,

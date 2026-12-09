@@ -51,8 +51,8 @@ func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error
 	r.requests = append(r.requests, req.Method+" "+req.URL.String()+" auth="+req.Header.Get("Authorization"))
 	r.mu.Unlock()
 	body := featuresJSON
-	if req.URL.Path == "/v2/users/login" {
-		body = `{"token":"` + r.loginToken + `"}`
+	if req.URL.Path == "/v2/auth/token" {
+		body = `{"access_token":"` + r.loginToken + `"}`
 	}
 	return &http.Response{
 		StatusCode: http.StatusOK,
@@ -91,7 +91,7 @@ func TestClientTargetsProductionByDefault(t *testing.T) {
 	requests, jwt := requestsOfOneFeaturesCall(t, sandbox.PATAuth("robot", "pat-secret"))
 
 	assertRequests(t, requests, []string{
-		"POST https://hub.docker.com/v2/users/login auth=",
+		"POST https://hub.docker.com/v2/auth/token auth=",
 		"GET https://public-api.docker.com/v0/features auth=Bearer " + jwt,
 	})
 }

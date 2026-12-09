@@ -43,7 +43,7 @@ type options struct {
 	concurrencyChecks bool
 }
 
-// WithEndpoints makes NewCloudClient target the API at apiBaseURL, whose tokens the Docker Hub login endpoint hubLoginURL issues, instead of production; hubLoginURL may be empty when no PAT is used, and NewCloudClient refuses either URL unless it is an absolute https URL without user info, query or fragment.
+// WithEndpoints makes NewCloudClient target the API at apiBaseURL, whose tokens Docker Hub's create-access-token endpoint hubLoginURL (/v2/auth/token) issues, instead of production; hubLoginURL may be empty when no PAT is used, and NewCloudClient refuses either URL unless it is an absolute https URL without user info, query or fragment.
 func WithEndpoints(apiBaseURL, hubLoginURL string) CloudOption {
 	return cloudOption(func(o *options) { o.apiBaseURL, o.hubLoginURL, o.hasEndpoints = apiBaseURL, hubLoginURL, true })
 }

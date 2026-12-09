@@ -26,7 +26,7 @@ type patSource struct {
 func (p *patSource) Token(ctx context.Context) (Token, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginTimeout)
 	defer cancel()
-	body, err := json.Marshal(map[string]string{"username": p.username, "password": p.pat})
+	body, err := json.Marshal(map[string]string{"identifier": p.username, "secret": p.pat})
 	if err != nil {
 		return Token{}, fmt.Errorf("sandbox: encode hub login: %w", err)
 	}
@@ -45,13 +45,13 @@ func (p *patSource) Token(ctx context.Context) (Token, error) {
 		return Token{}, fmt.Errorf("sandbox: hub login answered HTTP %d", resp.StatusCode)
 	}
 	var login struct {
-		Token string `json:"token"`
+		AccessToken string `json:"access_token"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBodyBytes)).Decode(&login); err != nil {
 		return Token{}, fmt.Errorf("sandbox: decode hub login answer: %w", err)
 	}
-	if login.Token == "" {
-		return Token{}, errors.New("sandbox: hub login answered without a token")
+	if login.AccessToken == "" {
+		return Token{}, errors.New("sandbox: hub login answered without an access token")
 	}
-	return Token{Value: login.Token, Expiry: jwtExpiry(login.Token)}, nil
+	return Token{Value: login.AccessToken, Expiry: jwtExpiry(login.AccessToken)}, nil
 }

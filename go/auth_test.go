@@ -49,7 +49,7 @@ func TestEachAuthSendsItsTokenAsTheBearer(t *testing.T) {
 		var login string
 		hub := newHub(t, http.StatusOK, jwt, func(_ *http.Request, body []byte) { login = string(body) })
 		api, bearer := bearerRecorder(t)
-		client, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithEndpoints(api.URL, hub.URL+"/v2/users/login"), sandbox.WithHTTPClient(api.Client()))
+		client, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithEndpoints(api.URL, hub.URL+"/v2/auth/token"), sandbox.WithHTTPClient(api.Client()))
 		if err != nil {
 			t.Fatal(err)
 		}
