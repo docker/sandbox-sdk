@@ -7,14 +7,6 @@ Sandboxes are isolated environments for agents, tools and jobs, running locally 
 > [!NOTE]
 > The Docker Sandboxes API and its SDKs are experimental. Features, interfaces and behavior may change.
 
-## SDKs
-
-| Language | Package | Source | Examples |
-| --- | --- | --- | --- |
-| Go | `github.com/docker/sandbox-sdk/go` | [`go/`](go/) | [`examples/go/`](examples/go/) |
-
-Each SDK lives in its own directory, and its examples live under `examples/<language>/`.
-
 ## Quick start
 
 ### Go
