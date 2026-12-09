@@ -1,0 +1,6 @@
+# Stock oapi-codegen configuration for the Go SDK's internal wire models: models only, no client or server.
+package: wire
+generate:
+  models: true
+output-options:
+  skip-prune: true
