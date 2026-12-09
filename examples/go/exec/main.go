@@ -1,8 +1,3 @@
-// Command exec runs commands in a new sandbox: with Cmd.Exec, one with its environment, working directory and user, run twice, one that exits non-zero and one whose output exceeds the deployment's cap; then with Run, its output written to this program's stdout and stderr, Output, CombinedOutput, and Output of a command that exits non-zero, whose *ExitError carries its stderr.
-//
-// Usage: go run ./examples/exec
-//
-// It reads EXAMPLES_LOCAL and EXAMPLES_SOCKET, as the Examples section of the README describes.
 package main
 
 import (

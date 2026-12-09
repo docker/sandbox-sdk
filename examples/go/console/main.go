@@ -1,8 +1,3 @@
-// Command console attaches this terminal to a bash shell on a pseudo-terminal in a new sandbox, and exits with its exit code.
-//
-// Usage: go run ./examples/console
-//
-// It reads EXAMPLES_LOCAL and EXAMPLES_SOCKET, as the Examples section of the README describes.
 package main
 
 import (

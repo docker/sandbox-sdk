@@ -1,13 +1,3 @@
-// Defaultclient uses the package-level functions: the kits of the default spec resolved, a sandbox created, a command run in it, the sandboxes read and listed,
-// a secret created, read and listed, then both deleted. They reach the local daemon at its default address unless SetDefaultClient
-// names another client; here it names the examples' client. When the create of the secret answers that a secret for groq exists,
-// the program prints so and skips the secret.
-//
-// Run from sdk/go, with credentials and deployment as the README's Examples section describes:
-//
-//	go run ./examples/defaultclient
-//
-// It reads EXAMPLES_LOCAL and EXAMPLES_SOCKET, as the Examples section of the README describes.
 package main
 
 import (
