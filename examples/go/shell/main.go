@@ -1,8 +1,3 @@
-// Command shell runs bash on this terminal in a new sandbox with Cmd.Console and Run, and exits with its exit code.
-//
-// Usage: go run ./examples/shell
-//
-// It reads EXAMPLES_LOCAL and EXAMPLES_SOCKET, as the Examples section of the README describes.
 package main
 
 import (
