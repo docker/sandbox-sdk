@@ -28,7 +28,7 @@ import (
 func main() {
 	ctx := context.Background()
 
-	box, err := sandbox.CreateSandbox(ctx)
+	box, err := sandbox.Create(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func main() {
 }
 ```
 
-This uses the local sandbox daemon. To use the hosted API, build a client with `sandbox.NewCloudClient` and your Docker credentials, or let `sandbox.NewClientFromEnvironment` choose from environment variables your program names.
+This uses the local sandbox daemon. To use the hosted API, build a client with `sandbox.NewCloudClient` and your Docker credentials.
 
 ## Examples
 

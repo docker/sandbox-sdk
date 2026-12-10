@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Option configures a client of any kind: NewCloudClient, NewLocalClient and NewClientFromEnvironment all take it.
+// Option configures a client of either kind: NewCloudClient and NewLocalClient both take it.
 type Option func(*options)
 
 // CloudOption configures NewCloudClient; every Option is one.
@@ -17,29 +17,14 @@ type CloudOption interface{ applyCloud(*options) }
 // LocalOption configures NewLocalClient; every Option is one.
 type LocalOption interface{ applyLocal(*options) }
 
-// EnvironmentOption configures NewClientFromEnvironment; every Option is one, and so is WithHTTPClient, which is also a CloudOption.
-type EnvironmentOption interface {
-	CloudOption
-	applyEnvironment(o *options, hosted bool)
-}
-
 type cloudOption func(*options)
 
 type localOption func(*options)
 
-type hostedOption func(*options)
-
-func (f Option) applyCloud(o *options)               { f(o) }
-func (f Option) applyLocal(o *options)               { f(o) }
-func (f Option) applyEnvironment(o *options, _ bool) { f(o) }
-func (f cloudOption) applyCloud(o *options)          { f(o) }
-func (f localOption) applyLocal(o *options)          { f(o) }
-func (f hostedOption) applyCloud(o *options)         { f(o) }
-func (f hostedOption) applyEnvironment(o *options, hosted bool) {
-	if hosted {
-		f(o)
-	}
-}
+func (f Option) applyCloud(o *options)      { f(o) }
+func (f Option) applyLocal(o *options)      { f(o) }
+func (f cloudOption) applyCloud(o *options) { f(o) }
+func (f localOption) applyLocal(o *options) { f(o) }
 
 type options struct {
 	deployment        deployment
@@ -78,9 +63,9 @@ func WithSocketPath(path string) LocalOption {
 	return localOption(func(o *options) { o.socketPath, o.hasSocketPath = path, true })
 }
 
-// WithHTTPClient sets the HTTP client the SDK derives its hosted API clients from, and NewClientFromEnvironment applies it only when it selects the hosted API; nil selects a default one.
-func WithHTTPClient(client *http.Client) EnvironmentOption {
-	return hostedOption(func(o *options) { o.httpClient = client })
+// WithHTTPClient sets the HTTP client the SDK derives its clients from; nil selects a default one.
+func WithHTTPClient(client *http.Client) CloudOption {
+	return cloudOption(func(o *options) { o.httpClient = client })
 }
 
 // WithConcurrencyChecks makes Update, Start, Stop and Delete on a sandbox handle, Replace and Delete on a secret handle, Update and Delete on a volume handle, and their Begin forms, send If-Match with the handle's ETag; without it no call sends If-Match.
@@ -122,14 +107,6 @@ func newCloudOptions(opts []CloudOption) options {
 	o := defaultOptions()
 	for _, opt := range opts {
 		opt.applyCloud(&o)
-	}
-	return o
-}
-
-func newEnvironmentOptions(opts []EnvironmentOption, hosted bool) options {
-	o := defaultOptions()
-	for _, opt := range opts {
-		opt.applyEnvironment(&o, hosted)
 	}
 	return o
 }

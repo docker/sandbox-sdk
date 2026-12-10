@@ -47,8 +47,6 @@ func currentLocalHost() localHost {
 
 const defaultPipePath = `\\.\pipe\docker_kaname_sandboxd`
 
-var errNoHomeDirectory = errors.New("sandbox: the local daemon's default socket needs a home directory (HOME)")
-
 func localDaemonAddress(o options, host localHost) (string, error) {
 	if o.hasSocketPath {
 		return requireDaemonAddress(host.goos, o.socketPath, "WithSocketPath")
@@ -66,7 +64,7 @@ func localDaemonAddress(o options, host localHost) (string, error) {
 // defaultSocketPath is the socket of the daemon's default instance, computed as the daemon computes it: sandboxd.sock in the state directory when that path fits a Unix socket, else in the short symlink to the state directory the daemon creates, ~/.sbx/run/d or, when that is too long for its sockets, /tmp/sboxd-<uid>-<app>.
 func defaultSocketPath(goos, home string, uid int, getenv func(string) string) (string, error) {
 	if home == "" {
-		return "", fmt.Errorf("%w; pass WithSocketPath", errNoHomeDirectory)
+		return "", errors.New("sandbox: the local daemon's default socket needs a home directory (HOME); pass WithSocketPath")
 	}
 	socket := path.Join(stateDir(goos, home, getenv), daemonSocketName)
 	if len(socket) <= maxSocketPathBytes(goos) {
