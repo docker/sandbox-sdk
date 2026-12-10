@@ -24,7 +24,11 @@ func newDeployment(apiBaseURL, hubLoginURL, apiBaseURLName, hubLoginURLName stri
 			return deployment{}, err
 		}
 	}
-	return deployment{apiBaseURL: strings.TrimRight(api, "/"), hubLoginURL: login}, nil
+	return httpsDeployment(api, login), nil
+}
+
+func httpsDeployment(apiBaseURL, hubLoginURL string) deployment {
+	return deployment{apiBaseURL: strings.TrimRight(apiBaseURL, "/"), hubLoginURL: hubLoginURL}
 }
 
 func productionDeployment() deployment {
@@ -51,9 +55,13 @@ func isLocalDaemonURL(apiBaseURL string) bool {
 func (d deployment) isLocal() bool { return d.socketPath != "" }
 
 func requireHTTPS(raw, what string) (string, error) {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+	if !isPlainHTTPSURL(raw) {
 		return "", fmt.Errorf("sandbox: %s %q must be an absolute https URL without user info, query or fragment", what, raw)
 	}
 	return raw, nil
+}
+
+func isPlainHTTPSURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && parsed.RawQuery == "" && !parsed.ForceQuery && parsed.Fragment == ""
 }

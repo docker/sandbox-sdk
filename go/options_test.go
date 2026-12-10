@@ -26,7 +26,27 @@ func TestWithSocketPathIsNotACloudOption(t *testing.T) {
 	}
 }
 
-func TestSharedOptionsAreCloudAndLocalOptions(t *testing.T) {
+func TestEndpointsAndSocketPathAreNotEnvironmentOptions(t *testing.T) {
+	others := map[string]any{
+		"WithEndpoints":  sandbox.WithEndpoints("https://api.example.com", ""),
+		"WithSocketPath": sandbox.WithSocketPath("/tmp/api.sock"),
+	}
+	for name, option := range others {
+		if _, ok := option.(sandbox.EnvironmentOption); ok {
+			t.Errorf("%s is an EnvironmentOption", name)
+		}
+	}
+}
+
+func TestHTTPClientIsAnEnvironmentOptionAndACloudOption(t *testing.T) {
+	var option sandbox.CloudOption = sandbox.WithHTTPClient(&http.Client{})
+
+	if _, ok := option.(sandbox.EnvironmentOption); !ok {
+		t.Fatal("WithHTTPClient is not an EnvironmentOption")
+	}
+}
+
+func TestSharedOptionsAreCloudLocalAndEnvironmentOptions(t *testing.T) {
 	shared := map[string]sandbox.Option{
 		"WithRetryPolicy":       sandbox.WithRetryPolicy(sandbox.DefaultRetryPolicy()),
 		"WithPollInterval":      sandbox.WithPollInterval(time.Second),
@@ -39,6 +59,9 @@ func TestSharedOptionsAreCloudAndLocalOptions(t *testing.T) {
 		}
 		if _, ok := any(option).(sandbox.LocalOption); !ok {
 			t.Errorf("%s is not a LocalOption", name)
+		}
+		if _, ok := any(option).(sandbox.EnvironmentOption); !ok {
+			t.Errorf("%s is not an EnvironmentOption", name)
 		}
 	}
 }
