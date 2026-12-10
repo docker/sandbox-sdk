@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/docker/sandbox-sdk/examples/go/internal/environment"
 	sandbox "github.com/docker/sandbox-sdk/go"
 )
 
@@ -24,7 +23,16 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	client, err := environment.NewClient()
+	client, err := sandbox.NewClientFromEnvironment(sandbox.EnvironmentVariables{
+		LocalDaemon:  "EXAMPLES_LOCAL",
+		SocketPath:   "EXAMPLES_SOCKET",
+		APIBaseURL:   "DOCKER_API_BASE_URL",
+		HubLoginURL:  "DOCKER_HUB_LOGIN_URL",
+		CommandToken: "DOCKER_API_TOKEN_CMD",
+		StaticToken:  "DOCKER_API_TOKEN",
+		PATUsername:  "DOCKER_API_USERNAME",
+		PAT:          "DOCKER_API_PAT",
+	})
 	if err != nil {
 		return err
 	}
