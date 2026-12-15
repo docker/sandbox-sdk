@@ -12,7 +12,7 @@ import (
 	sandbox "github.com/docker/sandbox-sdk/go"
 )
 
-func TestWithEndpointsRejectsInvalidURLs(t *testing.T) {
+func TestWithCloudEndpointsRejectsInvalidURLs(t *testing.T) {
 	cases := map[string][2]string{
 		"http API URL":            {"http://api.example.com", ""},
 		"http login URL":          {"https://api.example.com", "http://hub.example.com/login"},
@@ -27,10 +27,10 @@ func TestWithEndpointsRejectsInvalidURLs(t *testing.T) {
 	}
 	for name, urls := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := sandbox.NewCloudClient(withToken("t"), sandbox.WithEndpoints(urls[0], urls[1]))
+			_, err := sandbox.NewCloudClient(withToken("t"), sandbox.WithCloudEndpoints(urls[0], urls[1]))
 
-			if err == nil || !strings.Contains(err.Error(), "WithEndpoints") {
-				t.Fatalf("error = %v, want one naming WithEndpoints", err)
+			if err == nil || !strings.Contains(err.Error(), "WithCloudEndpoints") {
+				t.Fatalf("error = %v, want one naming WithCloudEndpoints", err)
 			}
 		})
 	}
@@ -72,7 +72,7 @@ func requestsOfOneFeaturesCall(t *testing.T, auth sandbox.Auth, opts ...sandbox.
 	t.Helper()
 	loginToken = fakeJWT(time.Now().Add(time.Hour))
 	transport := &recordingTransport{loginToken: loginToken}
-	client, err := sandbox.NewCloudClient(auth, append([]sandbox.CloudOption{sandbox.WithHTTPClient(&http.Client{Transport: transport})}, opts...)...)
+	client, err := sandbox.NewCloudClient(auth, append([]sandbox.CloudOption{sandbox.WithCloudHTTPClient(&http.Client{Transport: transport})}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,31 +96,31 @@ func TestClientTargetsProductionByDefault(t *testing.T) {
 	})
 }
 
-func TestWithEndpointsReceivesTheCalls(t *testing.T) {
-	requests, _ := requestsOfOneFeaturesCall(t, withToken("static"), sandbox.WithEndpoints("https://api.example.com", ""))
+func TestWithCloudEndpointsReceivesTheCalls(t *testing.T) {
+	requests, _ := requestsOfOneFeaturesCall(t, withToken("static"), sandbox.WithCloudEndpoints("https://api.example.com", ""))
 
 	assertRequests(t, requests, []string{"GET https://api.example.com/v0/features auth=Bearer static"})
 }
 
-func TestPATWithoutAHubLoginURLNamesPATAuthAndWithEndpoints(t *testing.T) {
-	_, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithEndpoints("https://api.example.com", ""))
+func TestPATWithoutAHubLoginURLNamesPATAuthAndWithCloudEndpoints(t *testing.T) {
+	_, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithCloudEndpoints("https://api.example.com", ""))
 
-	if err == nil || !containsAll(err.Error(), "PATAuth", "Hub login URL", "WithEndpoints") {
-		t.Fatalf("error = %v, want one naming PATAuth, the Hub login URL and WithEndpoints", err)
+	if err == nil || !containsAll(err.Error(), "PATAuth", "Hub login URL", "WithCloudEndpoints") {
+		t.Fatalf("error = %v, want one naming PATAuth, the Hub login URL and WithCloudEndpoints", err)
 	}
 }
 
-func TestWithEndpointsNamesNewLocalClientForALocalDaemonURL(t *testing.T) {
+func TestWithCloudEndpointsNamesNewLocalClientForALocalDaemonURL(t *testing.T) {
 	cases := map[string]string{
 		"unix socket": "unix:///tmp/api.sock",
 		"named pipe":  "npipe:////./pipe/docker_kaname_sandboxd",
 	}
 	for name, url := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := sandbox.NewCloudClient(withToken("t"), sandbox.WithEndpoints(url, ""))
+			_, err := sandbox.NewCloudClient(withToken("t"), sandbox.WithCloudEndpoints(url, ""))
 
-			if err == nil || !containsAll(err.Error(), "WithEndpoints", "NewLocalClient") {
-				t.Fatalf("error = %v, want one naming WithEndpoints and NewLocalClient", err)
+			if err == nil || !containsAll(err.Error(), "WithCloudEndpoints", "NewLocalClient") {
+				t.Fatalf("error = %v, want one naming WithCloudEndpoints and NewLocalClient", err)
 			}
 		})
 	}
@@ -131,9 +131,9 @@ func TestNewCloudClientRejectsIncompleteConfiguration(t *testing.T) {
 		auth sandbox.Auth
 		opts []sandbox.CloudOption
 	}{
-		"empty endpoints":         {withToken("t"), []sandbox.CloudOption{sandbox.WithEndpoints("", "")}},
-		"PAT without a login URL": {sandbox.PATAuth("u", "p"), []sandbox.CloudOption{sandbox.WithEndpoints("https://api.example.com", "")}},
-		"PAT without a username":  {sandbox.PATAuth("", "p"), []sandbox.CloudOption{sandbox.WithEndpoints("https://api.example.com", "https://hub.example.com/login")}},
+		"empty endpoints":         {withToken("t"), []sandbox.CloudOption{sandbox.WithCloudEndpoints("", "")}},
+		"PAT without a login URL": {sandbox.PATAuth("u", "p"), []sandbox.CloudOption{sandbox.WithCloudEndpoints("https://api.example.com", "")}},
+		"PAT without a username":  {sandbox.PATAuth("", "p"), []sandbox.CloudOption{sandbox.WithCloudEndpoints("https://api.example.com", "https://hub.example.com/login")}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

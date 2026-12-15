@@ -46,7 +46,7 @@ func consoleSandbox(t *testing.T, scripts ...func(*fakeInteract)) (*sandbox.Sand
 		}
 	})
 	server.log = log
-	client := newClient(t, api, withToken("t"), sandbox.WithPollInterval(0))
+	client := newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0))
 	handle, err := client.Sandboxes.Get(context.Background(), "sbx1")
 	if err != nil {
 		t.Fatal(err)
@@ -123,10 +123,10 @@ func TestRunWithAConsoleStartsOnAPTYOfTheConsoleSizeWithTermBindsItAndReturnsThe
 	}
 }
 
-func TestStartWithAConsoleAndWithPTYStartsOnThePTYOfWithPTY(t *testing.T) {
+func TestStartWithAConsoleAndWithProcessPTYStartsOnThePTYOfWithProcessPTY(t *testing.T) {
 	handle, server := consoleSandbox(t, attachThenExit)
 
-	process, err := onConsole(handle, newScriptedConsole(t)).Start(context.Background(), sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 40, Cols: 120}))
+	process, err := onConsole(handle, newScriptedConsole(t)).Start(context.Background(), sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 40, Cols: 120}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestRunWithAConsoleLeavesTheCmdUnchangedAndRunsAgain(t *testing.T) {
 	handle, server := consoleSandbox(t, attachThenExit, attachThenExit)
 	console := newScriptedConsole(t)
 	cmd := onConsole(handle, console)
-	cmd.Env = map[string]string{"LANG": "C.UTF-8"}
+	cmd.Env = []string{"LANG=C.UTF-8"}
 
 	for run := 1; run <= 2; run++ {
 		var exitErr *sandbox.ExitError
@@ -280,7 +280,7 @@ func TestRunWithAConsoleLeavesTheCmdUnchangedAndRunsAgain(t *testing.T) {
 		}
 	}
 
-	if want := map[string]string{"LANG": "C.UTF-8"}; !reflect.DeepEqual(cmd.Env, want) || cmd.Console != sandbox.Console(console) {
+	if want := []string{"LANG=C.UTF-8"}; !reflect.DeepEqual(cmd.Env, want) || cmd.Console != sandbox.Console(console) {
 		t.Fatalf("Cmd = Env %v, Console %v; want them unchanged", cmd.Env, cmd.Console)
 	}
 	if got := server.handshakes.Load(); got != 2 {

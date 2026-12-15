@@ -22,9 +22,9 @@ const compositionJSON = `{"kits":[{"ref":"oci://docker.io/acme/agent:1","digest"
 
 func TestKitsResolveSendsTheSpecKitsAndReturnsTheComposition(t *testing.T) {
 	client, log := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, compositionJSON) })
-	spec := sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1"),
-		sandbox.WithKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
-		sandbox.WithLabels(map[string]string{"team": "sdk"}))
+	spec := sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1"),
+		sandbox.WithSpecKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
+		sandbox.WithSpecLabels(map[string]string{"team": "sdk"}))
 
 	got, err := client.Kits.Resolve(context.Background(), spec)
 	if err != nil {
@@ -110,9 +110,9 @@ func TestPreviewedSpecIsCreatedUnchanged(t *testing.T) {
 		createdAs201(w, r)
 	})
 	options := []sandbox.SpecOption{
-		sandbox.WithKit("docker.io/acme/agent:1"),
-		sandbox.WithKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
-		sandbox.WithLabels(map[string]string{"team": "sdk"}),
+		sandbox.WithSpecKit("docker.io/acme/agent:1"),
+		sandbox.WithSpecKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
+		sandbox.WithSpecLabels(map[string]string{"team": "sdk"}),
 	}
 	spec := sandbox.NewSpec(options...)
 	direct := make([]sandbox.CreateOption, 0, len(options))
@@ -123,10 +123,10 @@ func TestPreviewedSpecIsCreatedUnchanged(t *testing.T) {
 	if _, err := client.Kits.Resolve(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithDisplayName("demo"), spec); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithCreateDisplayName("demo"), spec); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Sandboxes.Create(context.Background(), append([]sandbox.CreateOption{sandbox.WithDisplayName("demo")}, direct...)...); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), append([]sandbox.CreateOption{sandbox.WithCreateDisplayName("demo")}, direct...)...); err != nil {
 		t.Fatal(err)
 	}
 

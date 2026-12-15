@@ -288,7 +288,7 @@ func TestSecretsListSendsFiltersOrderAndLimitAndFollowsTheCursor(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, `{"secrets":[`+secretJSON("sec2", "e2")+`],"total_count":2,"_info":"Secrets."}`)
 	})
-	opts := sandbox.SecretListOptions{DisplayName: "gh", SandboxID: "sbx1", OrderBy: sandbox.SecretOrderIDAsc, Limit: 1}
+	opts := sandbox.ListSecretsOptions{DisplayName: "gh", SandboxID: "sbx1", OrderBy: sandbox.SecretOrderIDAsc, Limit: 1}
 	var ids []string
 	for secret, err := range client.Secrets.List(context.Background(), opts) {
 		if err != nil {
@@ -306,7 +306,7 @@ func TestSecretsListSendsFiltersOrderAndLimitAndFollowsTheCursor(t *testing.T) {
 	if q := requests[1].query; !strings.Contains(q, "page_cursor=c2") {
 		t.Fatalf("second query = %q", q)
 	}
-	page, err := client.Secrets.ListPage(context.Background(), sandbox.SecretListOptions{}, "")
+	page, err := client.Secrets.ListPage(context.Background(), sandbox.ListSecretsOptions{}, "")
 	if err != nil || page.NextPageCursor != "c2" || page.TotalCount != 2 || len(page.Items) != 1 {
 		t.Fatalf("page = %+v, err = %v", page, err)
 	}
@@ -314,7 +314,7 @@ func TestSecretsListSendsFiltersOrderAndLimitAndFollowsTheCursor(t *testing.T) {
 
 func TestSecretsListRefusesAFilterValueWithAComma(t *testing.T) {
 	client, log := secretsClient(t, secretsFeaturesJSON, serveSecret("e1"))
-	_, err := client.Secrets.ListPage(context.Background(), sandbox.SecretListOptions{DisplayName: "a,b"}, "")
+	_, err := client.Secrets.ListPage(context.Background(), sandbox.ListSecretsOptions{DisplayName: "a,b"}, "")
 	if err == nil || !strings.Contains(err.Error(), "comma") || len(log.all()) != 0 {
 		t.Fatalf("err = %v, requests = %v", err, log.lines())
 	}
@@ -352,7 +352,7 @@ func TestSecretReplaceAndDeleteSendIfMatchUnderConcurrencyChecks(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	secret, err := client.Secrets.Get(context.Background(), "sec1")
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestSecretReplaceAndDeleteSendIfMatchUnderConcurrencyChecks(t *testing.T) {
 func TestSecretReplaceUnderConcurrencyChecksRefusesAHandleWithoutAnETag(t *testing.T) {
 	client, log := secretsClient(t, secretsFeaturesJSON, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, `{"id":"sec1","display_name":"gh","type":"token","etag":"","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:00:00Z","_info":"A secret."}`)
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	secret, err := client.Secrets.Get(context.Background(), "sec1")
 	if err != nil {
 		t.Fatal(err)
@@ -393,7 +393,7 @@ func TestSecretReplaceWithAStaleETagMatchesErrFailedPrecondition(t *testing.T) {
 			return
 		}
 		writeJSON(w, http.StatusPreconditionFailed, errorEnvelope("failed_precondition", ""))
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	secret, err := client.Secrets.Get(context.Background(), "sec1")
 	if err != nil {
 		t.Fatal(err)
@@ -428,7 +428,7 @@ func TestSecretDeleteSendsNoIdempotencyKeyAndTreatsAGoneSecretAsDeleted(t *testi
 }
 
 func TestSecretsDeleteByIDNeverSendsIfMatch(t *testing.T) {
-	client, log := secretsClient(t, secretsFeaturesJSON, serveSecret("e1"), sandbox.WithConcurrencyChecks())
+	client, log := secretsClient(t, secretsFeaturesJSON, serveSecret("e1"), sandbox.WithClientConcurrencyChecks())
 	if err := client.Secrets.Delete(context.Background(), "sec/1"); err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +517,7 @@ func TestSecretCallsAreRefusedWhereTheActionIsNotServed(t *testing.T) {
 	calls := map[string]func() error{
 		"create": func() error { _, err := none.Secrets.Create(ctx, "gh", material); return err },
 		"get":    func() error { _, err := none.Secrets.Get(ctx, "sec1"); return err },
-		"list":   func() error { _, err := none.Secrets.ListPage(ctx, sandbox.SecretListOptions{}, ""); return err },
+		"list":   func() error { _, err := none.Secrets.ListPage(ctx, sandbox.ListSecretsOptions{}, ""); return err },
 		"delete": func() error { return none.Secrets.Delete(ctx, "sec1") },
 	}
 	for name, call := range calls {
@@ -672,8 +672,8 @@ func TestSecretsCreateRedactsAnEchoWhenTheContextEndsWhileWaitingToRetry(t *test
 		echo(w, r)
 	})
 	client := newClient(t, api, withToken("t"),
-		sandbox.WithHTTPClient(&http.Client{Transport: cancelOnWriteAnswer{base: api.Client().Transport, cancel: cancel}}),
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
+		sandbox.WithCloudHTTPClient(&http.Client{Transport: cancelOnWriteAnswer{base: api.Client().Transport, cancel: cancel}}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
 
 	_, err := client.Secrets.Create(ctx, "gh", sandbox.TokenMaterial("github", dummyEscapable))
 
@@ -778,7 +778,7 @@ func TestSecretsDefaultOfAServiceWithoutOneMatchesErrNotFoundAndNamesTheService(
 			if !errors.Is(err, sandbox.ErrNotFound) || !strings.Contains(err.Error(), "service github") {
 				t.Fatalf("err = %v", err)
 			}
-			page, err := client.Secrets.ListPage(context.Background(), sandbox.SecretListOptions{}, "")
+			page, err := client.Secrets.ListPage(context.Background(), sandbox.ListSecretsOptions{}, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -887,7 +887,7 @@ func TestSecretsSetDefaultRefusesCustomAndZeroMaterialBeforeAnyRequest(t *testin
 func TestSecretsSetDefaultSendsNoIfMatchUnderConcurrencyChecks(t *testing.T) {
 	refused := serveJSON(http.StatusConflict, errorEnvelope("already_exists", "NAME_IN_USE"))
 	api := defaultSecretAPI(refused, storedSecretJSON("sec1", "docker-sbx:github", sandbox.SecretTypeToken, "", "e1"))
-	client, log := secretsClient(t, secretsFeaturesJSON, api, sandbox.WithConcurrencyChecks())
+	client, log := secretsClient(t, secretsFeaturesJSON, api, sandbox.WithClientConcurrencyChecks())
 	if _, err := client.Secrets.SetDefault(context.Background(), sandbox.TokenMaterial("github", dummyReplaced)); err != nil {
 		t.Fatal(err)
 	}
@@ -965,7 +965,7 @@ func TestSecretInfoDefaultIsSetOnEveryHandleOfBothClientKinds(t *testing.T) {
 				t.Fatal(err)
 			}
 			check("get", got)
-			page, err := client.Secrets.ListPage(ctx, sandbox.SecretListOptions{}, "")
+			page, err := client.Secrets.ListPage(ctx, sandbox.ListSecretsOptions{}, "")
 			if err != nil || len(page.Items) != 1 {
 				t.Fatalf("page = %+v, err = %v", page, err)
 			}
@@ -986,7 +986,7 @@ func TestLocalSecretInfoDefaultIsTrueForTokenAndOAuthAndFalseForCustom(t *testin
 	custom := `{"id":"sec2","display_name":"gh","type":"custom","service_type":"custom:gh","etag":"e1","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-02T10:00:00Z"}`
 	oauth := `{"id":"sec3","display_name":"openai","type":"oauth_refresh","service_type":"openai","etag":"e1","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-02T10:00:00Z"}`
 	client, _ := secretsClientOfKind(t, true, localSecretsFeaturesJSON, defaultSecretAPI(nil, storedSecretJSON("sec1", "gh", sandbox.SecretTypeToken, "", "e1"), custom, oauth))
-	page, err := client.Secrets.ListPage(context.Background(), sandbox.SecretListOptions{}, "")
+	page, err := client.Secrets.ListPage(context.Background(), sandbox.ListSecretsOptions{}, "")
 	if err != nil || len(page.Items) != 3 {
 		t.Fatalf("page = %+v, err = %v", page, err)
 	}

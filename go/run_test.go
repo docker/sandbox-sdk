@@ -55,8 +55,8 @@ func runSandboxWithFeatures(t *testing.T, features string, signalStatus int, han
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 	})
-	client := newClient(t, api, withToken("t"), sandbox.WithPollInterval(time.Hour),
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, MaxDelay: time.Hour}))
+	client := newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(time.Hour),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, MaxDelay: time.Hour}))
 	handle, err := client.Sandboxes.Get(context.Background(), "sbx1")
 	if err != nil {
 		t.Fatal(err)
@@ -160,11 +160,11 @@ func TestRunNonZeroExitIsAnExitErrorWithCodeAndReason(t *testing.T) {
 	}
 }
 
-func TestRunSendsTheStartOptionsAndAnIdempotencyKey(t *testing.T) {
+func TestRunSendsTheProcessOptionsAndAnIdempotencyKey(t *testing.T) {
 	handle, log := runSandbox(t, attachedSession(t, exitedStep(0, "")))
 
-	err := handle.Command("sh").Run(context.Background(), sandbox.WithLabel("build"), sandbox.WithTag("s1"),
-		sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80}), sandbox.WithIdempotencyKey("k1"))
+	err := handle.Command("sh").Run(context.Background(), sandbox.WithProcessLabel("build"), sandbox.WithProcessTag("s1"),
+		sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80}), sandbox.WithIdempotencyKey("k1"))
 
 	if err != nil {
 		t.Fatal(err)
@@ -414,6 +414,46 @@ func TestRunFailureFrameReturnsItAndSendsOneKill(t *testing.T) {
 
 	if !errors.Is(err, sandbox.ErrUnavailable) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+	if signals := signalsSent(t, log); !reflect.DeepEqual(signals, []string{"kill"}) {
+		t.Fatalf("signals = %v", signals)
+	}
+}
+
+type failingReader struct{ err error }
+
+func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
+
+func TestOutputCopiesStdinAndClosesItOnEOF(t *testing.T) {
+	handle, _ := runSandbox(t, acceptInteract(t, func(f *fakeInteract) {
+		f.attach()
+		got := f.stdinUntil(len("hello"))
+		if frame := f.readFrame(); frame["close_stdin"] == nil {
+			t.Errorf("frame = %v, want close_stdin", frame)
+		}
+		f.chunk("stdout", string(got), 1)
+		f.exited(0, "")
+	}))
+	cmd := handle.Command("cat")
+	cmd.Stdin = strings.NewReader("hello")
+
+	out, err := cmd.Output(context.Background())
+
+	if err != nil || string(out) != "hello" {
+		t.Fatalf("output = %q, err = %v", out, err)
+	}
+}
+
+func TestRunStdinReadErrorReturnsItAndSendsOneKill(t *testing.T) {
+	errReader := errors.New("reader refused")
+	handle, log := runSandbox(t, attachedSession(t, holdStep))
+	cmd := handle.Command("cat")
+	cmd.Stdin = failingReader{errReader}
+
+	err := cmd.Run(context.Background())
+
+	if !errors.Is(err, errReader) {
+		t.Fatalf("err = %v, want the reader's error", err)
 	}
 	if signals := signalsSent(t, log); !reflect.DeepEqual(signals, []string{"kill"}) {
 		t.Fatalf("signals = %v", signals)

@@ -168,7 +168,6 @@ var reasonSentinels = []struct {
 	{"NAME_IN_USE", sandbox.ErrorCodeAlreadyExists, sandbox.ErrNameInUse},
 	{"SANDBOX_NOT_RUNNING", sandbox.ErrorCodeConflict, sandbox.ErrSandboxNotRunning},
 	{"RATE_LIMITED", sandbox.ErrorCodeResourceExhausted, sandbox.ErrRateLimited},
-	{"DOCKER_CREDENTIAL_REQUIRED", sandbox.ErrorCodeConflict, sandbox.ErrDockerCredentialRequired},
 	{"BINDING_APPROVAL_REQUIRED", sandbox.ErrorCodeConflict, sandbox.ErrBindingApprovalRequired},
 }
 
@@ -238,7 +237,7 @@ func TestErrorNamesTheMethodAndPathOfTheRefusedCall(t *testing.T) {
 func TestErrorPathLeavesOutTheQuery(t *testing.T) {
 	client, _ := sandboxClient(t, serveError(http.StatusBadRequest, "req-8", errorEnvelope("invalid_argument", "")))
 
-	_, err := client.Sandboxes.ListPage(context.Background(), sandbox.SandboxListOptions{DisplayName: "demo", Limit: 1}, "c1")
+	_, err := client.Sandboxes.ListPage(context.Background(), sandbox.ListSandboxesOptions{DisplayName: "demo", Limit: 1}, "c1")
 
 	var apiErr *sandbox.Error
 	if !errors.As(err, &apiErr) || apiErr.Path != "/v0/sandboxes" || strings.Contains(apiErr.Error(), "?") || strings.Contains(apiErr.Error(), "demo") {

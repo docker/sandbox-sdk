@@ -70,8 +70,6 @@ type request struct {
 	idempotencyKey string
 	ifMatch        string
 	ifNoneMatch    string
-	// single is sent once, whatever the answer, except for one retry after a 401.
-	single bool
 	// maxBody bounds the answer read; zero keeps the default.
 	maxBody int64
 }
@@ -94,7 +92,7 @@ func (t *transport) do(ctx context.Context, req request) (*response, error) {
 	unauthorizedRetried := false
 	for attempt := 1; ; attempt++ {
 		resp, err := t.attempt(ctx, req)
-		if err == nil || attempt >= t.retry.MaxAttempts || (req.single && !isUnauthorized(err)) {
+		if err == nil || attempt >= t.retry.MaxAttempts {
 			return resp, err
 		}
 		wait, retry := t.retryWait(req, err, &unauthorizedRetried)
@@ -110,18 +108,12 @@ func (t *transport) do(ctx context.Context, req request) (*response, error) {
 	}
 }
 
-func isUnauthorized(err error) bool {
-	var apiErr *Error
-	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized
-}
-
 func (t *transport) retryWait(req request, err error, unauthorizedRetried *bool) (time.Duration, bool) {
 	var apiErr *Error
 	if !errors.As(err, &apiErr) {
 		var token *tokenError
-		var untrusted *untrustedDaemonError
 		replayable := req.method == http.MethodGet || req.idempotencyKey != ""
-		return t.retry.Delay, !errors.As(err, &token) && !errors.As(err, &untrusted) && replayable
+		return t.retry.Delay, !errors.As(err, &token) && replayable
 	}
 	switch {
 	case apiErr.StatusCode == http.StatusUnauthorized && !*unauthorizedRetried:

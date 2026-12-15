@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// defaults holds the client Create uses: the one SetDefaultClient gave, else the local daemon's client that NewLocalClient builds without options,
+// defaults holds the client CreateSandbox uses: the one SetDefaultClient gave, else the local daemon's client that NewLocalClient builds without options,
 // built at the first call and kept, with its error, for every later one.
 var defaults struct {
 	mu     sync.Mutex
@@ -14,8 +14,7 @@ var defaults struct {
 	built  bool
 }
 
-// SetDefaultClient makes Create use client from its next call on; nil restores the local daemon at its default address, built again at the next call.
-// Handles returned before keep the client that returned them. It is safe for concurrent use.
+// SetDefaultClient sets the client used by CreateSandbox; nil restores the default local daemon client.
 func SetDefaultClient(client *Client) {
 	defaults.mu.Lock()
 	defer defaults.mu.Unlock()
@@ -32,8 +31,8 @@ func defaultClient() (*Client, error) {
 	return defaults.client, defaults.err
 }
 
-// Create is Sandboxes.Create on the default client: it creates a sandbox on the local daemon and returns its handle once it runs.
-func Create(ctx context.Context, opts ...CreateOption) (*Sandbox, error) {
+// CreateSandbox calls Sandboxes.Create on the default client (the local daemon unless SetDefaultClient was called).
+func CreateSandbox(ctx context.Context, opts ...CreateOption) (*Sandbox, error) {
 	client, err := defaultClient()
 	if err != nil {
 		return nil, err

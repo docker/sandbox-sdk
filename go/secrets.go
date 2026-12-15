@@ -18,17 +18,14 @@ import (
 	"github.com/docker/sandbox-sdk/go/internal/wire"
 )
 
-// SecretType is the type of a secret; values the SDK does not know are kept as received.
 type SecretType string
 
-// The secret types the API documents.
 const (
 	SecretTypeToken        SecretType = "token"
 	SecretTypeOAuthRefresh SecretType = "oauth_refresh"
 	SecretTypeCustom       SecretType = "custom"
 )
 
-// SecretOAuthConfig is the OAuth configuration the host knows for a secret; it carries no credential.
 type SecretOAuthConfig struct {
 	TokenEndpoint     string
 	ClientID          string
@@ -36,7 +33,6 @@ type SecretOAuthConfig struct {
 	ProviderAccountID string
 }
 
-// SecretInjection says where and how a secret is injected into sandbox traffic; it stands for both schemas SecretInjection (read) and SecretInjectionInput (sent by CustomMaterial).
 type SecretInjection struct {
 	Hosts               []string
 	Header              string
@@ -45,7 +41,6 @@ type SecretInjection struct {
 	PlaceholderTemplate string
 }
 
-// SecretInfo is the state of a secret when it was read, without its material, which the API never returns; ETag is its revision without quotes.
 type SecretInfo struct {
 	ID          string
 	DisplayName string
@@ -134,36 +129,32 @@ type oauthMaterial struct {
 	clientID           string
 }
 
-// OAuthOption sets an optional member of the OAuth material that OAuthMaterial builds.
+// OAuthOption is accepted by OAuthMaterial.
 type OAuthOption func(*oauthMaterial)
 
-// WithOAuthInitialAccessToken sends the access token the login issued, with its expiry; a zero expiresAt sends none.
+// WithOAuthInitialAccessToken sets the initial access token and optional expiry.
 func WithOAuthInitialAccessToken(token string, expiresAt time.Time) OAuthOption {
 	return func(o *oauthMaterial) { o.initialAccessToken, o.expiresAt = &token, expiresAt }
 }
 
-// WithOAuthIDToken sends the ID token the login issued.
 func WithOAuthIDToken(token string) OAuthOption {
 	return func(o *oauthMaterial) { o.idToken = &token }
 }
 
-// WithOAuthScopes sends the scopes the login granted.
 func WithOAuthScopes(scopes ...string) OAuthOption {
 	return func(o *oauthMaterial) { o.scopes = slices.Clone(scopes) }
 }
 
-// WithOAuthProviderAccountID sends the account at the provider.
 func WithOAuthProviderAccountID(id string) OAuthOption {
 	return func(o *oauthMaterial) { o.providerAccountID = id }
 }
 
-// WithOAuthClientID sends the OAuth client the login used.
 func WithOAuthClientID(id string) OAuthOption {
 	return func(o *oauthMaterial) { o.clientID = id }
 }
 
-// SecretMaterial is what a secret holds and the API never returns, built by TokenMaterial, OAuthMaterial or CustomMaterial (Create and Replace refuse the zero value);
-// fmt, log/slog and encoding/json show it as [REDACTED], never as its content.
+// SecretMaterial holds secret credentials (construct with TokenMaterial, OAuthMaterial, or CustomMaterial).
+// Always formats, logs, and marshals as [REDACTED].
 type SecretMaterial struct {
 	serviceType string
 	// token, oauth and customValue are pointers because fmt prints the unexported fields of a struct without calling Format: it shows an address, not the material.
@@ -173,12 +164,10 @@ type SecretMaterial struct {
 	injection   SecretInjection
 }
 
-// TokenMaterial is the material of a secret of type token for a service.
 func TokenMaterial(serviceType, value string) SecretMaterial {
 	return SecretMaterial{serviceType: serviceType, token: &value}
 }
 
-// OAuthMaterial is the material of a secret of type oauth_refresh, imported from the refresh token of a login at the provider.
 func OAuthMaterial(serviceType, refreshToken string, opts ...OAuthOption) SecretMaterial {
 	oauth := &oauthMaterial{refreshToken: &refreshToken}
 	for _, opt := range opts {
@@ -187,19 +176,15 @@ func OAuthMaterial(serviceType, refreshToken string, opts ...OAuthOption) Secret
 	return SecretMaterial{serviceType: serviceType, oauth: oauth}
 }
 
-// CustomMaterial is the material of a secret of type custom with the injection that says where it goes; it takes no service type, which the host assigns.
 func CustomMaterial(value string, injection SecretInjection) SecretMaterial {
 	injection.Hosts = slices.Clone(injection.Hosts)
 	return SecretMaterial{customValue: &value, injection: injection}
 }
 
-// Format writes [REDACTED] for every verb.
 func (SecretMaterial) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted) }
 
-// LogValue logs [REDACTED].
 func (SecretMaterial) LogValue() slog.Value { return slog.StringValue(redacted) }
 
-// MarshalJSON encodes [REDACTED].
 func (SecretMaterial) MarshalJSON() ([]byte, error) { return json.Marshal(redacted) }
 
 func (m SecretMaterial) isZero() bool {
@@ -271,10 +256,8 @@ func (m SecretMaterial) write() secretWrite {
 
 const zeroSecretMaterial = "sandbox: a SecretMaterial is built by TokenMaterial, OAuthMaterial or CustomMaterial; this one is the zero value"
 
-// SecretOrder is an ordering of a secret list.
 type SecretOrder string
 
-// The orderings of a secret list.
 const (
 	SecretOrderCreatedAtAsc  SecretOrder = "created_at asc"
 	SecretOrderCreatedAtDesc SecretOrder = "created_at desc"
@@ -282,16 +265,14 @@ const (
 	SecretOrderIDDesc        SecretOrder = "id desc"
 )
 
-// SecretListOptions filters, orders and sizes the pages of a secret list; the zero value lists everything.
-type SecretListOptions struct {
+type ListSecretsOptions struct {
 	DisplayName string
 	SandboxID   string
 	OrderBy     SecretOrder
-	// Limit is the number of items per page; zero leaves it to the deployment.
-	Limit int
+	Limit       int
 }
 
-func (o SecretListOptions) query(pageCursor string) (url.Values, error) {
+func (o ListSecretsOptions) query(pageCursor string) (url.Values, error) {
 	for _, value := range []string{o.DisplayName, o.SandboxID} {
 		if strings.Contains(value, ",") {
 			return nil, fmt.Errorf("sandbox: filter value %q contains a comma", value)
@@ -320,7 +301,6 @@ func (o SecretListOptions) query(pageCursor string) (url.Values, error) {
 	return query, nil
 }
 
-// SecretsClient works on the stored secrets of the account.
 type SecretsClient struct {
 	tr                *transport
 	features          *FeaturesClient
@@ -328,20 +308,17 @@ type SecretsClient struct {
 	local             bool
 }
 
-// Secret is a live handle to a secret: it holds the state last read and replaces it when a call on it succeeds; it is safe for concurrent use.
+// Secret is a handle to a secret; safe for concurrent use.
 type Secret struct {
 	client *SecretsClient
 	id     string
 	state  handleState[SecretInfo]
 }
 
-// ID is the id of the secret.
 func (s *Secret) ID() string { return s.id }
 
-// Info is a copy of the state last read.
 func (s *Secret) Info() SecretInfo { return s.state.current().clone() }
 
-// String is the id, display name and type of the secret as last read, such as `sec1 "gh" (token)`; empty for a zero Secret.
 func (s *Secret) String() string {
 	info, ok := s.state.load()
 	if !ok {
@@ -430,8 +407,7 @@ func (c *SecretsClient) read(ctx context.Context, id string) (SecretInfo, error)
 	return c.decodeSecretInfo(resp)
 }
 
-// Create creates a secret named displayName from the material and returns its handle.
-// No Idempotency-Key is sent where the deployment reports replay unsupported for the action.
+// Create creates a named secret with the given material.
 func (c *SecretsClient) Create(ctx context.Context, displayName string, material SecretMaterial, opts ...CallOption) (*Secret, error) {
 	served, err := c.requireWrite(ctx, "secret.create", material)
 	if err != nil {
@@ -457,8 +433,7 @@ func (c *SecretsClient) Create(ctx context.Context, displayName string, material
 	return c.handle(info), nil
 }
 
-// SetDefault writes the default secret of the material's service: it creates the secret named for the service and, when the default exists,
-// replaces its material without If-Match, whatever the client's concurrency option. The last writer wins, and the call as a whole cannot be replayed.
+// SetDefault creates or unconditionally replaces the default secret for material's service (last writer wins).
 func (c *SecretsClient) SetDefault(ctx context.Context, material SecretMaterial) (*Secret, error) {
 	if material.isZero() {
 		return nil, errors.New(zeroSecretMaterial)
@@ -483,15 +458,14 @@ func (c *SecretsClient) SetDefault(ctx context.Context, material SecretMaterial)
 	return existing, nil
 }
 
-// Default reads the default secret of the service: on a local daemon its one secret, elsewhere the secret named for it as sbx names it.
-// None is an error that matches ErrNotFound; an empty service type is refused before any request.
+// Default returns the default secret for serviceType, or ErrNotFound.
 func (c *SecretsClient) Default(ctx context.Context, serviceType string) (*Secret, error) {
 	if serviceType == "" {
 		return nil, errors.New("sandbox: Secrets.Default needs a service type")
 	}
-	opts := SecretListOptions{DisplayName: defaultSecretName(serviceType)}
+	opts := ListSecretsOptions{DisplayName: defaultSecretName(serviceType)}
 	if c.local {
-		opts = SecretListOptions{}
+		opts = ListSecretsOptions{}
 	}
 	for secret, err := range c.List(ctx, opts) {
 		if err != nil {
@@ -504,7 +478,7 @@ func (c *SecretsClient) Default(ctx context.Context, serviceType string) (*Secre
 	return nil, fmt.Errorf("%w: no default secret for service %s", ErrNotFound, serviceType)
 }
 
-// Get reads GET /v0/secrets/{id} into a new handle.
+// Get fetches a secret by id.
 func (c *SecretsClient) Get(ctx context.Context, id string) (*Secret, error) {
 	info, err := c.read(ctx, id)
 	if err != nil {
@@ -513,8 +487,8 @@ func (c *SecretsClient) Get(ctx context.Context, id string) (*Secret, error) {
 	return c.handle(info), nil
 }
 
-// ListPage reads one page of GET /v0/secrets; an empty cursor reads the first.
-func (c *SecretsClient) ListPage(ctx context.Context, opts SecretListOptions, pageCursor string) (Page[*Secret], error) {
+// ListPage returns one page of secrets (empty pageCursor starts at the first page).
+func (c *SecretsClient) ListPage(ctx context.Context, opts ListSecretsOptions, pageCursor string) (Page[*Secret], error) {
 	if err := c.features.require(ctx, "secret.list"); err != nil {
 		return Page[*Secret]{}, err
 	}
@@ -537,8 +511,8 @@ func (c *SecretsClient) ListPage(ctx context.Context, opts SecretListOptions, pa
 	return page, nil
 }
 
-// List iterates over the secrets, fetching a page only when the loop asks for more items; an error ends the iteration.
-func (c *SecretsClient) List(ctx context.Context, opts SecretListOptions) iter.Seq2[*Secret, error] {
+// List lazily iterates over matching secrets.
+func (c *SecretsClient) List(ctx context.Context, opts ListSecretsOptions) iter.Seq2[*Secret, error] {
 	return pages(ctx, func(ctx context.Context, pageCursor string) (Page[*Secret], error) {
 		return c.ListPage(ctx, opts, pageCursor)
 	})
@@ -555,7 +529,7 @@ func (c *SecretsClient) delete(ctx context.Context, id, ifMatch string) error {
 	return nil
 }
 
-// Delete deletes the secret with the id without a handle and without If-Match, even under WithConcurrencyChecks; a secret that is already gone is success.
+// Delete deletes a secret by id without If-Match; an already-deleted secret succeeds.
 func (c *SecretsClient) Delete(ctx context.Context, id string) error {
 	if id == "" {
 		return errors.New("sandbox: Secrets.Delete needs a secret id")
@@ -578,7 +552,7 @@ func (s *Secret) etagCondition() (string, error) {
 	return quoted(etag), nil
 }
 
-// Refresh reads the secret again and replaces the state of the handle.
+// Refresh reloads the secret metadata from the API.
 func (s *Secret) Refresh(ctx context.Context) error {
 	ticket := s.state.ticket()
 	info, err := s.client.read(ctx, s.id)
@@ -589,9 +563,7 @@ func (s *Secret) Refresh(ctx context.Context) error {
 	return nil
 }
 
-// Replace replaces the material of the secret, sending its service type, which the host may refuse to change, and stores the answer in the handle; the display name cannot change.
-// Under WithConcurrencyChecks it sends If-Match with the handle's ETag, a stale ETag is an error that matches ErrFailedPrecondition,
-// and a handle without an ETag is refused before any request. No Idempotency-Key is sent where the deployment reports replay unsupported for the action.
+// Replace replaces the secret's material; the display name cannot change.
 func (s *Secret) Replace(ctx context.Context, material SecretMaterial, opts ...CallOption) error {
 	ifMatch, err := s.precondition()
 	if err != nil {
@@ -621,8 +593,7 @@ func (s *Secret) replace(ctx context.Context, material SecretMaterial, ifMatch s
 	return s.storeAnswer(resp)
 }
 
-// Delete deletes the secret; a secret that is already gone is success.
-// Under WithConcurrencyChecks it is conditional on the handle's ETag, as Replace is.
+// Delete deletes the secret; an already-deleted secret succeeds.
 func (s *Secret) Delete(ctx context.Context) error {
 	ifMatch, err := s.precondition()
 	if err != nil {
@@ -649,19 +620,22 @@ func (m SecretMaterial) values() []string {
 	return values
 }
 
-// echoReplacer replaces each non-empty value, as is and in the forms a JSON encoder escapes it to, with [REDACTED]; nil when there is none.
+// echoReplacer replaces each non-empty value, as is and in the forms a JSON encoder escapes it to, with [REDACTED], longest first so a value that contains another is replaced whole; nil when there is none.
 func echoReplacer(values []string) *strings.Replacer {
-	var pairs []string
+	var forms []string
 	for _, value := range values {
 		if value == "" {
 			continue
 		}
-		for _, form := range echoForms(value) {
-			pairs = append(pairs, form, redacted)
-		}
+		forms = append(forms, echoForms(value)...)
 	}
-	if len(pairs) == 0 {
+	if len(forms) == 0 {
 		return nil
+	}
+	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	pairs := make([]string, 0, 2*len(forms))
+	for _, form := range forms {
+		pairs = append(pairs, form, redacted)
 	}
 	return strings.NewReplacer(pairs...)
 }

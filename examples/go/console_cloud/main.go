@@ -14,7 +14,5 @@ func main() {
 	box, _ := client.Sandboxes.Create(ctx)
 	defer box.Delete(ctx)
 
-	cmd := box.Command("bash")
-	cmd.Console = sandbox.CurrentConsole()
-	_ = cmd.Run(ctx)
+	_ = box.Command("bash").Run(ctx, sandbox.WithProcessConsole(sandbox.CurrentConsole()))
 }

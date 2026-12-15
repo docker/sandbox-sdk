@@ -4,27 +4,26 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"time"
 )
 
-// Option configures a client of either kind: NewCloudClient and NewLocalClient both take it.
-type Option func(*options)
+// ClientOption is accepted by NewCloudClient and NewLocalClient.
+type ClientOption func(*options)
 
-// CloudOption configures NewCloudClient; every Option is one.
+// CloudOption is accepted by NewCloudClient only; a ClientOption is also a CloudOption.
 type CloudOption interface{ applyCloud(*options) }
 
-// LocalOption configures NewLocalClient; every Option is one.
+// LocalOption is accepted by NewLocalClient only; a ClientOption is also a LocalOption.
 type LocalOption interface{ applyLocal(*options) }
 
 type cloudOption func(*options)
 
 type localOption func(*options)
 
-func (f Option) applyCloud(o *options)      { f(o) }
-func (f Option) applyLocal(o *options)      { f(o) }
-func (f cloudOption) applyCloud(o *options) { f(o) }
-func (f localOption) applyLocal(o *options) { f(o) }
+func (f ClientOption) applyCloud(o *options) { f(o) }
+func (f ClientOption) applyLocal(o *options) { f(o) }
+func (f cloudOption) applyCloud(o *options)  { f(o) }
+func (f localOption) applyLocal(o *options)  { f(o) }
 
 type options struct {
 	deployment        deployment
@@ -35,7 +34,6 @@ type options struct {
 	httpClient        *http.Client
 	socketPath        string
 	hasSocketPath     bool
-	daemonUID         func() int
 	retry             RetryPolicy
 	featuresMaxAge    time.Duration
 	pollInterval      time.Duration
@@ -43,49 +41,47 @@ type options struct {
 	concurrencyChecks bool
 }
 
-// WithEndpoints makes NewCloudClient target the API at apiBaseURL, whose tokens Docker Hub's create-access-token endpoint hubLoginURL (/v2/auth/token) issues, instead of production; hubLoginURL may be empty when no PAT is used, and NewCloudClient refuses either URL unless it is an absolute https URL without user info, query or fragment.
-func WithEndpoints(apiBaseURL, hubLoginURL string) CloudOption {
+// WithCloudEndpoints targets a custom deployment instead of production.
+// hubLoginURL may be empty when not using PATAuth.
+func WithCloudEndpoints(apiBaseURL, hubLoginURL string) CloudOption {
 	return cloudOption(func(o *options) { o.apiBaseURL, o.hubLoginURL, o.hasEndpoints = apiBaseURL, hubLoginURL, true })
 }
 
-// WithFeaturesMaxAge sets how long the cached features are trusted before they are revalidated with If-None-Match, 5 minutes by default; zero revalidates before every check.
-func WithFeaturesMaxAge(maxAge time.Duration) Option {
+// WithClientFeaturesMaxAge sets how long cached features are trusted before revalidation (default 5m; 0 revalidates every check).
+func WithClientFeaturesMaxAge(maxAge time.Duration) ClientOption {
 	return func(o *options) { o.featuresMaxAge = maxAge }
 }
 
-// WithPollInterval sets the wait between two polls of an operation, 1 second by default.
-func WithPollInterval(interval time.Duration) Option {
+// WithClientPollInterval sets the wait between operation and process polls (default 1s).
+func WithClientPollInterval(interval time.Duration) ClientOption {
 	return func(o *options) { o.pollInterval = interval }
 }
 
-// WithSocketPath makes NewLocalClient target the daemon at that address, the absolute path of a Unix socket or, on Windows, a named pipe, instead of the default.
-func WithSocketPath(path string) LocalOption {
+// WithLocalSocketPath targets a specific Unix socket or Windows named pipe instead of the default daemon address.
+func WithLocalSocketPath(path string) LocalOption {
 	return localOption(func(o *options) { o.socketPath, o.hasSocketPath = path, true })
 }
 
-// WithHTTPClient sets the HTTP client the SDK derives its clients from; nil selects a default one.
-func WithHTTPClient(client *http.Client) CloudOption {
+// WithCloudHTTPClient sets the base HTTP client used by NewCloudClient.
+func WithCloudHTTPClient(client *http.Client) CloudOption {
 	return cloudOption(func(o *options) { o.httpClient = client })
 }
 
-// WithConcurrencyChecks makes Update, Start, Stop and Delete on a sandbox handle, Replace and Delete on a secret handle, Update and Delete on a volume handle, and their Begin forms, send If-Match with the handle's ETag; without it no call sends If-Match.
-func WithConcurrencyChecks() Option { return func(o *options) { o.concurrencyChecks = true } }
-
-// Client talks to the /v0 API; it is immutable once built and safe for concurrent use.
-type Client struct {
-	// Features reads what the deployment serves.
-	Features *FeaturesClient
-	// Sandboxes works on the sandboxes of the account.
-	Sandboxes *SandboxesClient
-	// Secrets works on the stored secrets of the account.
-	Secrets *SecretsClient
-	// Kits composes and previews kits.
-	Kits *KitsClient
-	// Volumes works on the volumes of the account.
-	Volumes *VolumesClient
+// WithClientConcurrencyChecks sends If-Match with the handle's ETag on mutations.
+func WithClientConcurrencyChecks() ClientOption {
+	return func(o *options) { o.concurrencyChecks = true }
 }
 
-// NewCloudClient builds a client of the hosted API that authenticates with auth; it validates auth and the options and makes no request until the first call.
+// Client is safe for concurrent use.
+type Client struct {
+	Features  *FeaturesClient
+	Sandboxes *SandboxesClient
+	Secrets   *SecretsClient
+	Kits      *KitsClient
+	Volumes   *VolumesClient
+}
+
+// NewCloudClient builds a client for the hosted API.
 func NewCloudClient(auth Auth, opts ...CloudOption) (*Client, error) {
 	if auth.tokenSource == nil {
 		return nil, errors.New("sandbox: NewCloudClient needs an Auth from PATAuth or TokenAuth")
@@ -100,7 +96,7 @@ func NewCloudClient(auth Auth, opts ...CloudOption) (*Client, error) {
 }
 
 func defaultOptions() options {
-	return options{daemonUID: os.Geteuid, retry: DefaultRetryPolicy(), featuresMaxAge: 5 * time.Minute, pollInterval: time.Second, attachIdleTimeout: time.Minute}
+	return options{retry: DefaultRetryPolicy(), featuresMaxAge: 5 * time.Minute, pollInterval: time.Second, attachIdleTimeout: time.Minute}
 }
 
 func newCloudOptions(opts []CloudOption) options {
@@ -124,13 +120,13 @@ func newClient(o options) (*Client, error) {
 		return nil, err
 	}
 	if o.featuresMaxAge < 0 || o.pollInterval < 0 {
-		return nil, errors.New("sandbox: WithFeaturesMaxAge and WithPollInterval need non-negative durations")
+		return nil, errors.New("sandbox: WithClientFeaturesMaxAge and WithClientPollInterval need non-negative durations")
 	}
 
 	base := &http.Client{}
 	switch {
 	case o.deployment.isLocal():
-		base.Transport = localDaemonTransport(o.deployment.socketPath, o.daemonUID)
+		base.Transport = localDaemonTransport(o.deployment.socketPath)
 	case o.httpClient != nil:
 		copied := *o.httpClient
 		base = &copied

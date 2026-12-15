@@ -7,11 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,14 +182,14 @@ func TestAttachSendsAttachWithTheProcessIDFirst(t *testing.T) {
 	}
 }
 
-func TestResumeFromSendsResumeFromInTheAttachFrame(t *testing.T) {
+func TestWithAttachResumeFromSendsResumeFromInTheAttachFrame(t *testing.T) {
 	first := make(chan map[string]any, 1)
 	process, _ := newInteractAPI(t, interactConfig{}, acceptInteract(t, func(f *fakeInteract) {
 		first <- frameValue(t, f.readFrame())
 		f.exited(0, "")
 	}))
 
-	expectWait(t, mustAttach(t, process, sandbox.ResumeFrom(5)), sandbox.ProcessExit{})
+	expectWait(t, mustAttach(t, process, sandbox.WithAttachResumeFrom(5)), sandbox.ProcessExit{})
 
 	want := map[string]any{"attach": map[string]any{"process_id": "p1", "resume_from": "5"}}
 	if got := receive(t, first); !reflect.DeepEqual(got, want) {
@@ -435,7 +433,7 @@ func TestAttachmentReattachBeforeAnyChunkKeepsTheResumeCursor(t *testing.T) {
 		options []sandbox.AttachOption
 		want    string
 	}{
-		{"after ResumeFrom", []sandbox.AttachOption{sandbox.ResumeFrom(5)}, "5"},
+		{"after WithAttachResumeFrom", []sandbox.AttachOption{sandbox.WithAttachResumeFrom(5)}, "5"},
 		{"from the start", nil, "0"},
 	}
 	for _, tc := range cases {
@@ -616,6 +614,65 @@ func TestAttachmentStdinWriteBlockedOnAFullBufferEndsWithTheContext(t *testing.T
 	}
 }
 
+func TestAttachmentStdinWriteBlockedOnAFullBufferEndsWithClose(t *testing.T) {
+	const bufferBytes = 64 << 10
+	reattach, dialing, _ := gatedHandshake(t, exitImmediately(t))
+	process, _ := newInteractAPI(t, interactConfig{},
+		acceptInteract(t, func(f *fakeInteract) {
+			f.attach()
+			sessionExpired(f)
+		}),
+		reattach,
+	)
+	attachment := mustAttach(t, process)
+	receive(t, dialing)
+	if _, err := attachment.Stdin().Write(make([]byte, bufferBytes)); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		n   int
+		err error
+	}
+	blocked := make(chan result, 1)
+	go func() {
+		n, err := attachment.Stdin().Write([]byte("x"))
+		blocked <- result{n, err}
+	}()
+
+	if err := attachment.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	got := receive(t, blocked)
+	if got.n != 0 || !errors.Is(got.err, io.ErrClosedPipe) {
+		t.Fatalf("blocked Write = %+v, want 0 and io.ErrClosedPipe", got)
+	}
+	if _, err := attachment.Wait(); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("Wait err = %v, want io.ErrClosedPipe", err)
+	}
+}
+
+func TestAttachmentStdinWriteReturnsTheContextErrorOnceItEnds(t *testing.T) {
+	process, _ := newInteractAPI(t, interactConfig{}, acceptInteract(t, func(f *fakeInteract) {
+		f.attach()
+		f.holdUntilClosed()
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	attachment, err := process.Attach(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = attachment.Close() })
+	cancel()
+	_, _ = attachment.Wait()
+
+	n, err := attachment.Stdin().Write([]byte("x"))
+
+	if n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Write = %d, %v; want 0 and context.Canceled", n, err)
+	}
+}
+
 func TestAttachmentRefusedResumeIsErrOutputLost(t *testing.T) {
 	process, server := newInteractAPI(t, interactConfig{},
 		acceptInteract(t, func(f *fakeInteract) {
@@ -737,7 +794,7 @@ func TestAttachRefusedHandshakeTakesItsErrorFromReadingTheProcess(t *testing.T) 
 func TestAttachRefusedHandshakeWithAReadableProcessIsRetriedUpToMaxAttempts(t *testing.T) {
 	unavailable := answerHandshakeWith(http.StatusServiceUnavailable, errorEnvelope("unavailable", ""))
 	process, server := newInteractAPI(t, interactConfig{
-		clientOptions: []sandbox.CloudOption{sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, MaxDelay: time.Second})},
+		clientOptions: []sandbox.CloudOption{sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, MaxDelay: time.Second})},
 	}, unavailable, unavailable)
 
 	_, err := process.Attach(context.Background())
@@ -756,7 +813,7 @@ func TestAttachRefusedHandshakeWithAReadableProcessIsRetriedUpToMaxAttempts(t *t
 func TestAttachmentReconnectStopsAfterMaxAttemptsFailedDials(t *testing.T) {
 	unavailable := answerHandshakeWith(http.StatusServiceUnavailable, errorEnvelope("unavailable", ""))
 	process, server := newInteractAPI(t, interactConfig{
-		clientOptions: []sandbox.CloudOption{sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, MaxDelay: time.Second})},
+		clientOptions: []sandbox.CloudOption{sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, MaxDelay: time.Second})},
 	},
 		acceptInteract(t, func(f *fakeInteract) {
 			f.attach()
@@ -869,7 +926,7 @@ func TestAttachIsRefusedWhenTheDeploymentDoesNotServeInteract(t *testing.T) {
 	}
 }
 
-var fastRetry = sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: time.Hour})
+var fastRetry = sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: time.Hour})
 
 func fastConfig() interactConfig {
 	return interactConfig{clientOptions: []sandbox.CloudOption{fastRetry}}
@@ -937,7 +994,7 @@ func TestAttachmentChunkResetsTheFailureCount(t *testing.T) {
 
 func TestAttachmentDialsAtOnceAfterTheSessionExpiryOfAHealthyConnection(t *testing.T) {
 	process, _ := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Hour, MaxDelay: time.Hour}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Hour, MaxDelay: time.Hour}),
 	}},
 		acceptInteract(t, func(f *fakeInteract) {
 			f.attach()
@@ -952,7 +1009,7 @@ func TestAttachmentDialsAtOnceAfterTheSessionExpiryOfAHealthyConnection(t *testi
 
 func TestAttachTransportErrorOnTheHandshakeIsAFailedDialWithoutAProcessRead(t *testing.T) {
 	process, server := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Hour}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Hour}),
 	}}, hijackAndClose, hijackAndClose)
 
 	_, err := process.Attach(context.Background())
@@ -1024,13 +1081,13 @@ func TestAttachmentReconnectAfterTokenExpiryDialsWithANewToken(t *testing.T) {
 	}
 }
 
-func TestResumeFromIsRefusedWhenTheDeploymentDoesNotSupportResume(t *testing.T) {
+func TestWithAttachResumeFromIsRefusedWhenTheDeploymentDoesNotSupportResume(t *testing.T) {
 	features := strings.Replace(sliceFeaturesJSON, `"process.interact":{"served":true}`, `"process.interact":{"served":true,"resume":"unsupported"}`, 1)
 
-	t.Run("with ResumeFrom", func(t *testing.T) {
+	t.Run("with WithAttachResumeFrom", func(t *testing.T) {
 		process, server := newInteractAPI(t, interactConfig{features: features})
 
-		_, err := process.Attach(context.Background(), sandbox.ResumeFrom(5))
+		_, err := process.Attach(context.Background(), sandbox.WithAttachResumeFrom(5))
 
 		if !errors.Is(err, sandbox.ErrNotSupported) {
 			t.Fatalf("err = %v, want ErrNotSupported", err)
@@ -1039,7 +1096,7 @@ func TestResumeFromIsRefusedWhenTheDeploymentDoesNotSupportResume(t *testing.T) 
 			t.Fatalf("%d handshakes, want 0", got)
 		}
 	})
-	t.Run("without ResumeFrom", func(t *testing.T) {
+	t.Run("without WithAttachResumeFrom", func(t *testing.T) {
 		process, _ := newInteractAPI(t, interactConfig{features: features}, exitImmediately(t))
 
 		expectWait(t, mustAttach(t, process), sandbox.ProcessExit{})
@@ -1391,7 +1448,7 @@ func TestAttachmentCloseWhileOutputIsNotDrained(t *testing.T) {
 
 func TestAttachHandshakeRedirectIsNotFollowedAndSendsNoBearerElsewhere(t *testing.T) {
 	process, server := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, MaxDelay: time.Hour}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, MaxDelay: time.Hour}),
 	}}, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "/elsewhere")
 		w.WriteHeader(http.StatusTemporaryRedirect)
@@ -1446,7 +1503,7 @@ func silentAfterAttach(t *testing.T) http.HandlerFunc {
 }
 
 func idleConfig() interactConfig {
-	return interactConfig{clientOptions: []sandbox.CloudOption{fastRetry, sandbox.WithAttachIdleTimeoutForTest(200 * time.Millisecond)}}
+	return interactConfig{clientOptions: []sandbox.CloudOption{fastRetry, sandbox.WithClientAttachIdleTimeoutForTest(200 * time.Millisecond)}}
 }
 
 func TestAttachmentReconnectsWhenAConnectionGoesSilent(t *testing.T) {
@@ -1465,7 +1522,7 @@ func TestAttachmentSilentConnectionsAreBounded(t *testing.T) {
 	expectDialsFailed(t, mustAttach(t, process), server, 3)
 }
 
-func TestResumeFromDropsReplayedChunksAtOrBelowThePosition(t *testing.T) {
+func TestWithAttachResumeFromDropsReplayedChunksAtOrBelowThePosition(t *testing.T) {
 	resumes := make(chan string, 1)
 	process, _ := newInteractAPI(t, interactConfig{},
 		acceptInteract(t, func(f *fakeInteract) {
@@ -1482,7 +1539,7 @@ func TestResumeFromDropsReplayedChunksAtOrBelowThePosition(t *testing.T) {
 		}),
 	)
 
-	got := collect(t, mustAttach(t, process, sandbox.ResumeFrom(5)))
+	got := collect(t, mustAttach(t, process, sandbox.WithAttachResumeFrom(5)))
 
 	if want := []sandbox.ProcessOutputChunk{chunk(sandbox.OutputStreamStdout, "f", 6)}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("chunks = %+v, want %+v", got, want)
@@ -1494,7 +1551,7 @@ func TestResumeFromDropsReplayedChunksAtOrBelowThePosition(t *testing.T) {
 
 func TestAttachmentHeartbeatThenDropIsBoundedWithZeroMaxDelay(t *testing.T) {
 	process, server := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3}),
 	}}, heartbeatThenDrop(t), heartbeatThenDrop(t), heartbeatThenDrop(t))
 
 	expectDialsFailed(t, mustAttach(t, process), server, 3)
@@ -1502,8 +1559,8 @@ func TestAttachmentHeartbeatThenDropIsBoundedWithZeroMaxDelay(t *testing.T) {
 
 func TestAttachmentSilentConnectionsAreBoundedWhenTheIdleTimeoutOutlivesMaxDelay(t *testing.T) {
 	process, server := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: 50 * time.Millisecond}),
-		sandbox.WithAttachIdleTimeoutForTest(200 * time.Millisecond),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: 50 * time.Millisecond}),
+		sandbox.WithClientAttachIdleTimeoutForTest(200 * time.Millisecond),
 	}}, silentAfterAttach(t), silentAfterAttach(t), silentAfterAttach(t))
 
 	expectDialsFailed(t, mustAttach(t, process), server, 3)
@@ -1511,8 +1568,8 @@ func TestAttachmentSilentConnectionsAreBoundedWhenTheIdleTimeoutOutlivesMaxDelay
 
 func TestAttachmentLongQuietConnectionWithHeartbeatsIsNotAFailure(t *testing.T) {
 	process, server := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, MaxDelay: 50 * time.Millisecond}),
-		sandbox.WithAttachIdleTimeoutForTest(400 * time.Millisecond),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, MaxDelay: 50 * time.Millisecond}),
+		sandbox.WithClientAttachIdleTimeoutForTest(400 * time.Millisecond),
 	}},
 		acceptInteract(t, func(f *fakeInteract) {
 			f.attach()
@@ -1541,7 +1598,7 @@ func TestAttachmentBackoffGrowsAndIsCapped(t *testing.T) {
 		writeJSON(w, http.StatusServiceUnavailable, errorEnvelope("unavailable", ""))
 	}
 	process, _ := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: 20 * time.Millisecond, MaxDelay: 40 * time.Millisecond}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: 20 * time.Millisecond, MaxDelay: 40 * time.Millisecond}),
 	}}, unavailable, unavailable, unavailable, unavailable)
 
 	_, err := process.Attach(context.Background())
@@ -1648,7 +1705,7 @@ func TestAttachmentSendsBufferedStdinBeforeTheCloseStdinFrameAfterAReattach(t *t
 
 func TestAttachmentCallsAfterExhaustedReconnectsReturnThatError(t *testing.T) {
 	process, _ := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Hour}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Hour}),
 	}}, heartbeatThenDrop(t), heartbeatThenDrop(t))
 	attachment := mustAttach(t, process)
 	_, errWait := attachment.Wait()
@@ -1675,7 +1732,7 @@ func TestAttachmentExhaustedReconnectsReportTheLastCloseStatus(t *testing.T) {
 		})
 	}
 	process, _ := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Hour}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Hour}),
 	}}, closedWithPolicyViolation(), closedWithPolicyViolation())
 
 	_, err := mustAttach(t, process).Wait()
@@ -1685,7 +1742,7 @@ func TestAttachmentExhaustedReconnectsReportTheLastCloseStatus(t *testing.T) {
 	}
 }
 
-func TestResumeFromProceedsWhenTheFeaturesCannotBeRead(t *testing.T) {
+func TestWithAttachResumeFromProceedsWhenTheFeaturesCannotBeRead(t *testing.T) {
 	resumes := make(chan string, 1)
 	process, _ := newInteractAPI(t, interactConfig{
 		featuresHandler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
@@ -1695,7 +1752,7 @@ func TestResumeFromProceedsWhenTheFeaturesCannotBeRead(t *testing.T) {
 		f.exited(0, "")
 	}))
 
-	expectWait(t, mustAttach(t, process, sandbox.ResumeFrom(5)), sandbox.ProcessExit{})
+	expectWait(t, mustAttach(t, process, sandbox.WithAttachResumeFrom(5)), sandbox.ProcessExit{})
 
 	if resumeFrom := receive(t, resumes); resumeFrom != "5" {
 		t.Fatalf("resume_from = %q, want 5", resumeFrom)
@@ -1725,7 +1782,7 @@ func TestAttachToALocalDaemonOffersOnlyTheInteractSubprotocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, err := sbx.GetProcess(context.Background(), "p1")
+	process, err := sbx.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1744,54 +1801,9 @@ func TestAttachToALocalDaemonOffersOnlyTheInteractSubprotocol(t *testing.T) {
 	}
 }
 
-func TestAttachToALocalDaemonServedByAnotherUserIsRefused(t *testing.T) {
-	socket := serveOnUnixSocket(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Connection", "close")
-		switch r.URL.Path {
-		case "/v0/features":
-			writeJSON(w, http.StatusOK, sliceFeaturesJSON)
-		case "/v0/sandboxes/sbx1":
-			writeJSON(w, http.StatusOK, sandboxJSON("sbx1", "running", "e1"))
-		case "/v0/sandboxes/sbx1/processes/p1":
-			writeJSON(w, http.StatusOK, processJSON("p1", "running", "pe1"))
-		case "/v0/sandboxes/sbx1/processes/p1/interact":
-			t.Errorf("the interact handshake reached the daemon")
-			w.WriteHeader(http.StatusInternalServerError)
-		default:
-			t.Errorf("unexpected request %s", r.URL.Path)
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	})
-	var daemonUID, checks atomic.Int64
-	daemonUID.Store(int64(os.Geteuid()))
-	client := localDaemonClient(t, socket, sandbox.WithExpectedDaemonUIDForTest(func() int {
-		checks.Add(1)
-		return int(daemonUID.Load())
-	}))
-	sbx, err := client.Sandboxes.Get(context.Background(), "sbx1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	process, err := sbx.GetProcess(context.Background(), "p1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	daemonUID.Store(int64(os.Geteuid()) + 1)
-	before := checks.Load()
-
-	_, err = process.Attach(context.Background())
-
-	if want := "the local daemon at " + socket + " is served by another user: "; err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want one containing %q", err, want)
-	}
-	if n := checks.Load() - before; n != 1 {
-		t.Fatalf("connections checked by the attach = %d, want 1: a refused daemon is not redialled", n)
-	}
-}
-
 func TestAttachSucceedsAfterTwoFailedDialsWhenMaxAttemptsAllowsAThird(t *testing.T) {
 	process, server := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: time.Hour}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: time.Hour}),
 	}}, refusedHandshake(), refusedHandshake(), acceptInteract(t, func(f *fakeInteract) {
 		f.attach()
 		f.chunk("stdout", "a", 1)

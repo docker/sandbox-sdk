@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,12 +21,20 @@ import (
 
 const inlineTokenValue = "Zq7vX2pL9wK4mN8r"
 
-var inlineSecretFeaturesJSON = strings.Replace(sliceFeaturesJSON, `"mcp","policy_ids"]}`, `"mcp","policy_ids","bindings.credentials.secret"],"secret_types":["token"]}`, 1)
+var inlineSecretFeaturesJSON = strings.Replace(sliceFeaturesJSON, `"on_timeout","policy_ids"]}`, `"on_timeout","policy_ids","bindings.credentials.secret"],"secret_types":["token"]}`, 1)
+
+var storageFeaturesJSON = strings.Replace(sliceFeaturesJSON, `"on_timeout","policy_ids"]}`, `"on_timeout","policy_ids","storage.host_path"]}`, 1)
+
+func storageClient(t *testing.T, features string) (*sandbox.Client, *requestLog) {
+	t.Helper()
+	api, log := newSandboxAPIWithFeatures(t, features, createdAs201)
+	return newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0)), log
+}
 
 func inlineSecretClient(t *testing.T, features string, handler http.HandlerFunc) (*sandbox.Client, *requestLog) {
 	t.Helper()
 	api, log := newSandboxAPIWithFeatures(t, features, handler)
-	return newClient(t, api, withToken("t"), sandbox.WithPollInterval(0)), log
+	return newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0)), log
 }
 
 // showsToken reports whether shown holds six consecutive characters of token, or token in hexadecimal.
@@ -102,7 +111,7 @@ func closedMidAnswer(t *testing.T) http.HandlerFunc {
 func TestCreateSendsAnInlineTokenAsANewSecret(t *testing.T) {
 	client, log := inlineSecretClient(t, inlineSecretFeaturesJSON, createdAs201)
 
-	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue))); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,9 +128,9 @@ func TestCreateSendsStoredAndInlineSecretBindingsInTheOrderGiven(t *testing.T) {
 	client, log := inlineSecretClient(t, inlineSecretFeaturesJSON, createdAs201)
 
 	_, err := client.Sandboxes.Create(context.Background(),
-		sandbox.WithInlineSecret("anthropic", sandbox.InlineToken("tok-a")),
-		sandbox.WithCredential("github", "sec1"),
-		sandbox.WithInlineSecret("mistral", sandbox.InlineToken("tok-m")))
+		sandbox.WithSpecInlineSecret("anthropic", sandbox.InlineToken("tok-a")),
+		sandbox.WithSpecCredential("github", "sec1"),
+		sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken("tok-m")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +145,7 @@ func TestCreateSendsStoredAndInlineSecretBindingsInTheOrderGiven(t *testing.T) {
 func TestUnlistedInlineSecretInputFailsBeforeTheRequest(t *testing.T) {
 	client, log := inlineSecretClient(t, sliceFeaturesJSON, createdAs201)
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
 
 	if !errors.Is(err, sandbox.ErrNotSupported) || showsToken(err.Error(), inlineTokenValue) || len(log.all()) != 0 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -147,7 +156,7 @@ func TestUnlistedInlineSecretTypeFailsBeforeTheRequest(t *testing.T) {
 	features := strings.Replace(inlineSecretFeaturesJSON, `"secret_types":["token"]`, `"secret_types":["custom"]`, 1)
 	client, log := inlineSecretClient(t, features, createdAs201)
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
 
 	if !errors.Is(err, sandbox.ErrNotSupported) || showsToken(err.Error(), inlineTokenValue) || len(log.all()) != 0 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -155,10 +164,10 @@ func TestUnlistedInlineSecretTypeFailsBeforeTheRequest(t *testing.T) {
 }
 
 func TestAbsentSecretTypesRefuseAnInlineSecretBeforeTheRequest(t *testing.T) {
-	features := strings.Replace(sliceFeaturesJSON, `"mcp","policy_ids"]}`, `"mcp","policy_ids","bindings.credentials.secret"]}`, 1)
+	features := strings.Replace(sliceFeaturesJSON, `"on_timeout","policy_ids"]}`, `"on_timeout","policy_ids","bindings.credentials.secret"]}`, 1)
 	client, log := inlineSecretClient(t, features, createdAs201)
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
 
 	if !errors.Is(err, sandbox.ErrNotSupported) || showsToken(err.Error(), inlineTokenValue) || len(log.all()) != 0 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -168,7 +177,7 @@ func TestAbsentSecretTypesRefuseAnInlineSecretBeforeTheRequest(t *testing.T) {
 func TestStoredSecretBindingIsSentWithoutInlineSecretFeatures(t *testing.T) {
 	client, log := inlineSecretClient(t, sliceFeaturesJSON, createdAs201)
 
-	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithCredential("github", "sec1")); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecCredential("github", "sec1")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -184,7 +193,7 @@ func TestStoredSecretBindingIsSentWithoutInlineSecretFeatures(t *testing.T) {
 func TestZeroInlineSecretIsRefusedBeforeTheRequest(t *testing.T) {
 	client, log := inlineSecretClient(t, inlineSecretFeaturesJSON, createdAs201)
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineSecret{}))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineSecret{}))
 
 	if err == nil || !strings.Contains(err.Error(), "InlineToken") || len(log.all()) != 0 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -195,7 +204,7 @@ func TestKitsResolveSendsNoInlineSecret(t *testing.T) {
 	client, log := inlineSecretClient(t, inlineSecretFeaturesJSON, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, `{"kits":[],"capabilities":[],"warnings":[],"commands":{"entrypoint":["/entry"]},"_info":"A composition."}`)
 	})
-	spec := sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1"), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
+	spec := sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1"), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
 
 	if _, err := client.Kits.Resolve(context.Background(), spec); err != nil {
 		t.Fatal(err)
@@ -239,7 +248,7 @@ func TestInlineSecretMarshalsAsARedaction(t *testing.T) {
 }
 
 func TestSpecWithAnInlineSecretDoesNotShowTheToken(t *testing.T) {
-	spec := sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1"), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
+	spec := sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1"), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
 	encoded, err := json.Marshal(map[string]any{"spec": spec})
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +266,7 @@ func TestSpecWithAnInlineSecretDoesNotShowTheToken(t *testing.T) {
 
 func TestNoFormOfAnInlineSecretShowsTheToken(t *testing.T) {
 	secret := sandbox.InlineToken(inlineTokenValue)
-	spec := sandbox.NewSpec(sandbox.WithInlineSecret("mistral", secret))
+	spec := sandbox.NewSpec(sandbox.WithSpecInlineSecret("mistral", secret))
 	forms := []struct {
 		format string
 		value  any
@@ -285,9 +294,9 @@ func TestCreateErrorDoesNotShowTheToken(t *testing.T) {
 
 	for _, a := range answers {
 		api, log := newSandboxAPIWithFeatures(t, inlineSecretFeaturesJSON, a.answer)
-		client := newClient(t, api, withToken("t"), sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, Delay: time.Millisecond, MaxDelay: time.Second}))
+		client := newClient(t, api, withToken("t"), sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, Delay: time.Millisecond, MaxDelay: time.Second}))
 
-		_, err := client.Sandboxes.Create(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
+		_, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(inlineTokenValue)))
 
 		if err == nil {
 			t.Errorf("%s: create succeeded, want an error", a.name)
@@ -306,7 +315,7 @@ func TestCreateErrorDoesNotShowTheToken(t *testing.T) {
 }
 
 func createWithAnInlineToken(ctx context.Context, client *sandbox.Client) error {
-	_, err := client.Sandboxes.Create(ctx, sandbox.WithInlineSecret("mistral", sandbox.InlineToken(dummyEscapable)))
+	_, err := client.Sandboxes.Create(ctx, sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(dummyEscapable)))
 	return err
 }
 
@@ -325,10 +334,29 @@ func TestCreateRedactsAnInlineTokenEchoedInTheError(t *testing.T) {
 	}
 }
 
+func TestCreateRedactsTheLongerInlineTokenWhenTheShorterIsItsPrefix(t *testing.T) {
+	for _, tokens := range [][]string{{"abc", "abcdef"}, {"abcdef", "abc"}} {
+		client, _ := inlineSecretClient(t, inlineSecretFeaturesJSON, echoingAnswer(t, http.StatusBadRequest, "invalid_argument", "BINDING_REJECTED", "abcdef"))
+
+		_, err := client.Sandboxes.Create(context.Background(),
+			sandbox.WithSpecInlineSecret("anthropic", sandbox.InlineToken(tokens[0])),
+			sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(tokens[1])))
+
+		var apiErr *sandbox.Error
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("%v: err = %v, want an *Error", tokens, err)
+		}
+		if apiErr.Message != "refused value [REDACTED]" || apiErr.Info != "saw [REDACTED]" ||
+			apiErr.Details.Field != "token [REDACTED]" || apiErr.RequestID != "req-[REDACTED]" {
+			t.Errorf("%v: message %q, info %q, field %q, request id %q", tokens, apiErr.Message, apiErr.Info, apiErr.Details.Field, apiErr.RequestID)
+		}
+	}
+}
+
 func TestBeginCreateRedactsAnInlineTokenEchoedInTheError(t *testing.T) {
 	client, _ := inlineSecretClient(t, inlineSecretFeaturesJSON, echoingAnswer(t, http.StatusBadRequest, "invalid_argument", "BINDING_REJECTED", dummyEscapable))
 
-	_, err := client.Sandboxes.BeginCreate(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(dummyEscapable)))
+	_, err := client.Sandboxes.BeginCreate(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(dummyEscapable)))
 
 	assertRedacted(t, err, dummyEscapable)
 	if !errors.Is(err, sandbox.ErrInvalidArgument) {
@@ -352,7 +380,7 @@ func TestCreateWithAnInlineTokenReturnsAnErrorThatEchoesNothingUnchanged(t *test
 func TestCreateWithoutInlineSecretsReturnsTheServerTextUnchanged(t *testing.T) {
 	client, _ := sandboxClient(t, echoingAnswer(t, http.StatusBadRequest, "invalid_argument", "BINDING_REJECTED", dummyEscapable))
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithCredential("mistral", "sec1"))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecCredential("mistral", "sec1"))
 
 	var apiErr *sandbox.Error
 	if !errors.As(err, &apiErr) || apiErr.Message != "refused value "+dummyEscapable || apiErr.Info != "saw "+dummyEscapable ||
@@ -370,8 +398,8 @@ func TestCreateRedactsAnInlineTokenEchoWhenTheContextEndsWhileWaitingToRetry(t *
 		echo(w, r)
 	})
 	client := newClient(t, api, withToken("t"),
-		sandbox.WithHTTPClient(&http.Client{Transport: cancelOnWriteAnswer{base: api.Client().Transport, cancel: cancel}}),
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
+		sandbox.WithCloudHTTPClient(&http.Client{Transport: cancelOnWriteAnswer{base: api.Client().Transport, cancel: cancel}}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
 
 	err := createWithAnInlineToken(ctx, client)
 
@@ -473,7 +501,7 @@ func TestCreateRedactsAnInlineTokenEchoedInTheFailureOfItsOperation(t *testing.T
 
 func TestBeginCreateOperationStateRedactsAnInlineTokenEchoedInItsFailure(t *testing.T) {
 	client, _ := inlineSecretClient(t, inlineSecretFeaturesJSON, failedCreateEchoing(t, dummyEscapable))
-	op, err := client.Sandboxes.BeginCreate(context.Background(), sandbox.WithInlineSecret("mistral", sandbox.InlineToken(dummyEscapable)))
+	op, err := client.Sandboxes.BeginCreate(context.Background(), sandbox.WithSpecInlineSecret("mistral", sandbox.InlineToken(dummyEscapable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,5 +523,117 @@ func TestARedactedErrorKeepsTheMethodAndPathOfItsCall(t *testing.T) {
 	var apiErr *sandbox.Error
 	if !errors.As(err, &apiErr) || apiErr.Method != http.MethodPost || apiErr.Path != "/v0/sandboxes" || !strings.HasPrefix(err.Error(), "sandbox: POST /v0/sandboxes: ") {
 		t.Fatalf("err = %q (%#v), want the POST /v0/sandboxes it refused", err, apiErr)
+	}
+}
+
+func TestCreateSendsAStorageMountAsAHostPathSource(t *testing.T) {
+	client, log := storageClient(t, storageFeaturesJSON)
+
+	_, err := client.Sandboxes.Create(context.Background(),
+		sandbox.WithSpecStorageMount(sandbox.StorageMount{Role: sandbox.StorageRoleWorkspace, HostPath: "/work"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := decodeBody(t, `{"storage":[{"role":"workspace","source":{"type":"host_path","host_path":"/work"}}]}`)
+	if !slices.Equal(log.lines(), []string{"POST /v0/sandboxes", "GET /v0/sandboxes/sbx1"}) {
+		t.Fatalf("requests = %v", log.lines())
+	}
+	if got := decodeBody(t, log.all()[0].body); !reflect.DeepEqual(got, want) {
+		t.Fatalf("body = %v, want %v", got, want)
+	}
+}
+
+func TestCreateSendsStorageMountsInTheOrderGivenWithTheirReadOnlyFlag(t *testing.T) {
+	client, log := storageClient(t, storageFeaturesJSON)
+
+	_, err := client.Sandboxes.Create(context.Background(),
+		sandbox.WithSpecStorageMount(sandbox.StorageMount{Role: sandbox.StorageRoleWorkspace, HostPath: "/work"}),
+		sandbox.WithSpecStorageMount(sandbox.StorageMount{Role: sandbox.StorageRoleAttachment, HostPath: "/docs", ReadOnly: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := decodeBody(t, `{"storage":[`+
+		`{"role":"workspace","source":{"type":"host_path","host_path":"/work"}},`+
+		`{"role":"attachment","source":{"type":"host_path","host_path":"/docs"},"read_only":true}]}`)
+	if got := decodeBody(t, log.all()[0].body); !reflect.DeepEqual(got, want) {
+		t.Fatalf("body = %v, want %v", got, want)
+	}
+}
+
+func TestCreateSendsStorageMountsBesideAVolumeBinding(t *testing.T) {
+	client, log := storageClient(t, storageFeaturesJSON)
+
+	_, err := client.Sandboxes.Create(context.Background(),
+		sandbox.WithSpecVolume("/data", "vol1"),
+		sandbox.WithSpecStorageMount(sandbox.StorageMount{Role: sandbox.StorageRoleWorkspace, HostPath: "/work"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := decodeBody(t, `{"bindings":{"volumes":[{"path":"/data","volume_id":"vol1"}]},`+
+		`"storage":[{"role":"workspace","source":{"type":"host_path","host_path":"/work"}}]}`)
+	if got := decodeBody(t, log.all()[0].body); !reflect.DeepEqual(got, want) {
+		t.Fatalf("body = %v, want %v", got, want)
+	}
+}
+
+func TestUnlistedStorageHostPathInputFailsBeforeTheRequest(t *testing.T) {
+	client, log := storageClient(t, sliceFeaturesJSON)
+
+	_, err := client.Sandboxes.Create(context.Background(),
+		sandbox.WithSpecStorageMount(sandbox.StorageMount{Role: sandbox.StorageRoleWorkspace, HostPath: "/work"}))
+
+	if !errors.Is(err, sandbox.ErrNotSupported) || len(log.all()) != 0 {
+		t.Fatalf("error = %v, requests = %v", err, log.lines())
+	}
+}
+
+func TestListedStorageHostPathInputLetsAStorageMountThrough(t *testing.T) {
+	features := strings.Replace(sliceFeaturesJSON, `"inputs":["bindings.credentials","bindings.volumes","on_timeout","policy_ids"]`, `"inputs":["storage.host_path"]`, 1)
+	client, log := storageClient(t, features)
+
+	_, err := client.Sandboxes.Create(context.Background(),
+		sandbox.WithSpecStorageMount(sandbox.StorageMount{Role: sandbox.StorageRoleWorkspace, HostPath: "/work"}))
+
+	if err != nil || len(createBodies(t, log)) != 1 {
+		t.Fatalf("error = %v, requests = %v", err, log.lines())
+	}
+}
+
+func TestConcurrentCreatesAddingAStorageMountToOneSpecSendTheirOwnMounts(t *testing.T) {
+	client, log := storageClient(t, storageFeaturesJSON)
+	mount := func(path string) sandbox.StorageMount {
+		return sandbox.StorageMount{Role: sandbox.StorageRoleAttachment, HostPath: path}
+	}
+	spec := sandbox.NewSpec(
+		sandbox.WithSpecStorageMount(sandbox.StorageMount{Role: sandbox.StorageRoleWorkspace, HostPath: "/work"}),
+		sandbox.WithSpecStorageMount(mount("/a")),
+		sandbox.WithSpecStorageMount(mount("/b")))
+	paths := []string{"/x", "/y"}
+
+	var wg sync.WaitGroup
+	for _, path := range paths {
+		wg.Go(func() {
+			if _, err := client.Sandboxes.Create(context.Background(), spec, sandbox.WithSpecStorageMount(mount(path))); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+
+	want := func(path string) map[string]any {
+		return decodeBody(t, `{"storage":[`+
+			`{"role":"workspace","source":{"type":"host_path","host_path":"/work"}},`+
+			`{"role":"attachment","source":{"type":"host_path","host_path":"/a"}},`+
+			`{"role":"attachment","source":{"type":"host_path","host_path":"/b"}},`+
+			`{"role":"attachment","source":{"type":"host_path","host_path":"`+path+`"}}]}`)
+	}
+	bodies := createBodies(t, log)
+	inOrder := len(bodies) == 2 && reflect.DeepEqual(bodies[0], want(paths[0])) && reflect.DeepEqual(bodies[1], want(paths[1]))
+	swapped := len(bodies) == 2 && reflect.DeepEqual(bodies[0], want(paths[1])) && reflect.DeepEqual(bodies[1], want(paths[0]))
+	if !inOrder && !swapped {
+		t.Fatalf("bodies = %v", bodies)
 	}
 }

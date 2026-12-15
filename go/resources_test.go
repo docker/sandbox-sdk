@@ -12,7 +12,7 @@ import (
 func createdResources(t *testing.T, opts ...sandbox.CreateOption) any {
 	t.Helper()
 	client, log := sandboxClient(t, createdAs201)
-	if _, err := client.Sandboxes.Create(context.Background(), append([]sandbox.CreateOption{sandbox.WithDisplayName("demo")}, opts...)...); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), append([]sandbox.CreateOption{sandbox.WithCreateDisplayName("demo")}, opts...)...); err != nil {
 		t.Fatal(err)
 	}
 	return createBodies(t, log)[0]["resources"]
@@ -29,7 +29,7 @@ func TestEverySizeIsTheHostedAPIsPairOfCPUsAndMemory(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := createdResources(t, sandbox.WithSize(c.size))
+			got := createdResources(t, sandbox.WithSpecSize(c.size))
 
 			want := map[string]any{"cpus": float64(c.cpus), "memory_mib": float64(c.memoryMiB)}
 			if !reflect.DeepEqual(got, want) || c.size.CPUs() != c.cpus || c.size.MemoryMiB() != c.memoryMiB {
@@ -40,21 +40,21 @@ func TestEverySizeIsTheHostedAPIsPairOfCPUsAndMemory(t *testing.T) {
 }
 
 func TestASizeBesideCPUsOrMemoryIsRefusedBeforeAnyRequestInEitherOrder(t *testing.T) {
-	size := sandbox.WithSize(sandbox.SizeMedium)
+	size := sandbox.WithSpecSize(sandbox.SizeMedium)
 	cases := map[string][]sandbox.CreateOption{
-		"cpus after":    {size, sandbox.WithCPUs(8)},
-		"cpus before":   {sandbox.WithCPUs(8), size},
-		"memory after":  {size, sandbox.WithMemoryMiB(16384)},
-		"memory before": {sandbox.WithMemoryMiB(16384), size},
-		"in a spec":     {sandbox.NewSpec(size), sandbox.WithCPUs(8)},
+		"cpus after":    {size, sandbox.WithSpecCPUs(8)},
+		"cpus before":   {sandbox.WithSpecCPUs(8), size},
+		"memory after":  {size, sandbox.WithSpecMemoryMiB(16384)},
+		"memory before": {sandbox.WithSpecMemoryMiB(16384), size},
+		"in a spec":     {sandbox.NewSpec(size), sandbox.WithSpecCPUs(8)},
 	}
 	for name, opts := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, log := sandboxClient(t, createdAs201)
 
-			_, err := client.Sandboxes.Create(context.Background(), append([]sandbox.CreateOption{sandbox.WithDisplayName("demo")}, opts...)...)
+			_, err := client.Sandboxes.Create(context.Background(), append([]sandbox.CreateOption{sandbox.WithCreateDisplayName("demo")}, opts...)...)
 
-			if err == nil || !strings.Contains(err.Error(), "WithSize(medium)") || len(log.all()) != 0 {
+			if err == nil || !strings.Contains(err.Error(), "WithSpecSize(medium)") || len(log.all()) != 0 {
 				t.Fatalf("err = %v, requests = %v", err, log.lines())
 			}
 		})
@@ -62,7 +62,7 @@ func TestASizeBesideCPUsOrMemoryIsRefusedBeforeAnyRequestInEitherOrder(t *testin
 }
 
 func TestASizeBesideZeroCPUsAndMemoryIsSent(t *testing.T) {
-	got := createdResources(t, sandbox.WithCPUs(0), sandbox.WithSize(sandbox.SizeSmall), sandbox.WithMemoryMiB(0))
+	got := createdResources(t, sandbox.WithSpecCPUs(0), sandbox.WithSpecSize(sandbox.SizeSmall), sandbox.WithSpecMemoryMiB(0))
 
 	if want := map[string]any{"cpus": float64(2), "memory_mib": float64(4096)}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("resources = %v, want %v", got, want)
@@ -74,8 +74,8 @@ func TestOneDimensionSendsOnlyThatDimension(t *testing.T) {
 		option sandbox.SpecOption
 		want   map[string]any
 	}{
-		"cpus":   {sandbox.WithCPUs(4), map[string]any{"cpus": float64(4)}},
-		"memory": {sandbox.WithMemoryMiB(8192), map[string]any{"memory_mib": float64(8192)}},
+		"cpus":   {sandbox.WithSpecCPUs(4), map[string]any{"cpus": float64(4)}},
+		"memory": {sandbox.WithSpecMemoryMiB(8192), map[string]any{"memory_mib": float64(8192)}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -89,8 +89,8 @@ func TestOneDimensionSendsOnlyThatDimension(t *testing.T) {
 func TestZeroCPUsAndMemorySendNoResources(t *testing.T) {
 	for name, opts := range map[string][]sandbox.CreateOption{
 		"no option":    nil,
-		"zero options": {sandbox.WithCPUs(0), sandbox.WithMemoryMiB(0)},
-		"zero size":    {sandbox.WithSize(0)},
+		"zero options": {sandbox.WithSpecCPUs(0), sandbox.WithSpecMemoryMiB(0)},
+		"zero size":    {sandbox.WithSpecSize(0)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := createdResources(t, opts...); got != nil {
@@ -103,15 +103,15 @@ func TestZeroCPUsAndMemorySendNoResources(t *testing.T) {
 func TestASizeThatIsNotAConstantIsRefusedBeforeAnyRequest(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithDisplayName("demo"), sandbox.WithSize(sandbox.Size(99)))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecSize(sandbox.Size(99)))
 
-	if err == nil || !strings.Contains(err.Error(), "WithSize") || !strings.Contains(err.Error(), "Size(99)") || len(log.all()) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "WithSpecSize") || !strings.Contains(err.Error(), "Size(99)") || len(log.all()) != 0 {
 		t.Fatalf("err = %v, requests = %v", err, log.lines())
 	}
 }
 
 func TestAValidSizeAfterAnInvalidOneIsSent(t *testing.T) {
-	got := createdResources(t, sandbox.WithSize(sandbox.Size(99)), sandbox.WithSize(sandbox.SizeLarge))
+	got := createdResources(t, sandbox.WithSpecSize(sandbox.Size(99)), sandbox.WithSpecSize(sandbox.SizeLarge))
 
 	if want := map[string]any{"cpus": float64(8), "memory_mib": float64(16384)}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("resources = %v, want %v", got, want)
@@ -139,7 +139,7 @@ func TestSizeStringIsItsName(t *testing.T) {
 }
 
 func TestTheZeroSizeKeepsWhatEarlierOptionsSet(t *testing.T) {
-	got := createdResources(t, sandbox.WithCPUs(2), sandbox.WithMemoryMiB(4096), sandbox.WithSize(0))
+	got := createdResources(t, sandbox.WithSpecCPUs(2), sandbox.WithSpecMemoryMiB(4096), sandbox.WithSpecSize(0))
 
 	if want := map[string]any{"cpus": float64(2), "memory_mib": float64(4096)}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("resources = %v, want %v", got, want)
@@ -149,7 +149,7 @@ func TestTheZeroSizeKeepsWhatEarlierOptionsSet(t *testing.T) {
 func TestTheZeroSizeKeepsAnEarlierInvalidSizeRefused(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithDisplayName("demo"), sandbox.WithSize(sandbox.Size(99)), sandbox.WithSize(0))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecSize(sandbox.Size(99)), sandbox.WithSpecSize(0))
 
 	if err == nil || !strings.Contains(err.Error(), "Size(99)") || len(log.all()) != 0 {
 		t.Fatalf("err = %v, requests = %v", err, log.lines())

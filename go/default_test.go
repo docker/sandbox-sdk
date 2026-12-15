@@ -67,10 +67,10 @@ func daemonAtDefaultAddress(t *testing.T, handler http.HandlerFunc) (seen func()
 		}
 }
 
-func TestCreateCallsTheLocalDaemonAtItsDefaultAddressWithoutCredentials(t *testing.T) {
+func TestCreateSandboxCallsTheLocalDaemonAtItsDefaultAddressWithoutCredentials(t *testing.T) {
 	seen, _ := daemonAtDefaultAddress(t, createdAs201)
 
-	box, err := sandbox.Create(context.Background(), sandbox.WithDisplayName("demo"))
+	box, err := sandbox.CreateSandbox(context.Background(), sandbox.WithCreateDisplayName("demo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,12 +81,12 @@ func TestCreateCallsTheLocalDaemonAtItsDefaultAddressWithoutCredentials(t *testi
 	}
 }
 
-func TestCreateCallsShareOneDefaultClient(t *testing.T) {
+func TestCreateSandboxCallsShareOneDefaultClient(t *testing.T) {
 	_, featureHits := daemonAtDefaultAddress(t, createdAs201)
 	ctx := context.Background()
 
 	for range 2 {
-		if _, err := sandbox.Create(ctx, sandbox.WithDisplayName("demo")); err != nil {
+		if _, err := sandbox.CreateSandbox(ctx, sandbox.WithCreateDisplayName("demo")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -96,23 +96,23 @@ func TestCreateCallsShareOneDefaultClient(t *testing.T) {
 	}
 }
 
-func TestCreateReturnsTheErrorOfBuildingTheDefaultClient(t *testing.T) {
+func TestCreateSandboxReturnsTheErrorOfBuildingTheDefaultClient(t *testing.T) {
 	skipOnWindows(t)
 	t.Setenv("HOME", "")
 	sandbox.SetDefaultClient(nil)
 	t.Cleanup(func() { sandbox.SetDefaultClient(nil) })
 
-	if _, err := sandbox.Create(context.Background(), sandbox.WithDisplayName("demo")); err == nil || !strings.Contains(err.Error(), "HOME") {
+	if _, err := sandbox.CreateSandbox(context.Background(), sandbox.WithCreateDisplayName("demo")); err == nil || !strings.Contains(err.Error(), "HOME") {
 		t.Fatalf("error = %v, want the default client's error naming HOME", err)
 	}
 }
 
-func TestSetDefaultClientMakesCreateUseIt(t *testing.T) {
+func TestSetDefaultClientMakesCreateSandboxUseIt(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
 	sandbox.SetDefaultClient(client)
 	t.Cleanup(func() { sandbox.SetDefaultClient(nil) })
 
-	if _, err := sandbox.Create(context.Background(), sandbox.WithDisplayName("demo")); err != nil {
+	if _, err := sandbox.CreateSandbox(context.Background(), sandbox.WithCreateDisplayName("demo")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,7 +128,7 @@ func TestSetDefaultClientWithNilRestoresTheLocalDaemonAtItsDefaultAddress(t *tes
 	sandbox.SetDefaultClient(cloud)
 
 	sandbox.SetDefaultClient(nil)
-	if _, err := sandbox.Create(context.Background(), sandbox.WithDisplayName("demo")); err != nil {
+	if _, err := sandbox.CreateSandbox(context.Background(), sandbox.WithCreateDisplayName("demo")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -144,15 +144,15 @@ func TestSetDefaultClientReplacesADefaultClientThatFailedToBuild(t *testing.T) {
 	sandbox.SetDefaultClient(nil)
 	t.Cleanup(func() { sandbox.SetDefaultClient(nil) })
 	ctx := context.Background()
-	if _, err := sandbox.Create(ctx, sandbox.WithDisplayName("demo")); err == nil {
-		t.Fatal("Create succeeded without HOME, want the default client's error")
+	if _, err := sandbox.CreateSandbox(ctx, sandbox.WithCreateDisplayName("demo")); err == nil {
+		t.Fatal("CreateSandbox succeeded without HOME, want the default client's error")
 	}
 	client, _ := sandboxClient(t, createdAs201)
 
 	sandbox.SetDefaultClient(client)
-	_, err := sandbox.Create(ctx, sandbox.WithDisplayName("demo"))
+	_, err := sandbox.CreateSandbox(ctx, sandbox.WithCreateDisplayName("demo"))
 
 	if err != nil {
-		t.Fatalf("Create after SetDefaultClient: %v", err)
+		t.Fatalf("CreateSandbox after SetDefaultClient: %v", err)
 	}
 }

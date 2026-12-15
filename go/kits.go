@@ -10,16 +10,13 @@ import (
 	"github.com/docker/sandbox-sdk/go/internal/wire"
 )
 
-// CapabilitySupport says whether a capability a kit declares is met; values the SDK does not know are kept as received.
 type CapabilitySupport string
 
-// The values the API documents.
 const (
 	CapabilitySupportProvided     CapabilitySupport = "provided"
 	CapabilitySupportNeedsBinding CapabilitySupport = "needs_binding"
 )
 
-// KitCompositionKit is a kit of a composition.
 type KitCompositionKit struct {
 	Ref     string
 	Digest  string
@@ -28,7 +25,6 @@ type KitCompositionKit struct {
 	Version string
 }
 
-// KitCapabilityInstance tells two declarations of one capability type apart; unused fields are zero.
 type KitCapabilityInstance struct {
 	Service string
 	Phase   string
@@ -36,26 +32,19 @@ type KitCapabilityInstance struct {
 	Port    int
 }
 
-// BindingKind is the Kind of a KitCapabilityBinding, what a capability can be bound to; values the SDK does not know are kept as received.
 type BindingKind string
 
-// The values the API documents.
 const (
-	// BindingKindSecret is a stored secret, which answers a capability that needs a binding.
 	BindingKindSecret BindingKind = "secret"
-	// BindingKindVolume is a managed volume, which can persist a volume the kit provides.
 	BindingKindVolume BindingKind = "volume"
 )
 
-// KitCapabilityBinding is what a capability can be bound to: a stored secret, with the ServiceType and the AcceptedSecretTypes it must have,
-// or a managed volume, which carries nothing else.
 type KitCapabilityBinding struct {
 	Kind                BindingKind
 	ServiceType         string
 	AcceptedSecretTypes []string
 }
 
-// KitCapability is a capability a kit of the composition declares.
 type KitCapability struct {
 	Type       string
 	DeclaredBy string
@@ -65,62 +54,39 @@ type KitCapability struct {
 	Binding    *KitCapabilityBinding
 }
 
-// KitCompositionWarning is a warning about a composition.
 type KitCompositionWarning struct {
 	Code    string
 	KitRef  string
 	Message string
 }
 
-// KitCompositionSessions are the session commands of the agent-sessions kit capability.
-// Each verb is a complete command for a process start; {{.Prompt}} and {{.SessionID}} are returned verbatim, for the caller to replace with the raw value inside that argument, without shell quoting.
-// A verb the kits do not declare is nil.
+// KitCompositionSessions holds agent-sessions commands; {{.Prompt}} and {{.SessionID}} are returned verbatim.
 type KitCompositionSessions struct {
-	// Prompt runs one prompt; it holds {{.Prompt}}.
-	Prompt []string
-	// Resume resumes a session; it holds {{.SessionID}}.
-	Resume []string
-	// Continue continues the latest session.
+	Prompt   []string
+	Resume   []string
 	Continue []string
-	// List lists the sessions, as declared; it does not start with Entrypoint.
-	List []string
+	List     []string
 }
 
-// KitCompositionInteractiveSessions are the session commands of the agent-interactive-sessions kit capability, started with a pty except List.
-// Each verb is a complete command for a process start; {{.Prompt}} and {{.SessionID}} are returned verbatim, for the caller to replace with the raw value inside that argument, without shell quoting.
-// A verb the kits do not declare is nil.
+// KitCompositionInteractiveSessions holds PTY agent-interactive-sessions commands (except List); {{.Prompt}} and {{.SessionID}} are returned verbatim.
 type KitCompositionInteractiveSessions struct {
-	// Prompt opens a session with a prompt; it holds {{.Prompt}}.
-	Prompt []string
-	// Resume resumes a session; it holds {{.SessionID}}.
-	Resume []string
-	// Continue continues the latest session.
-	Continue []string
-	// NewSession opens a new session; it is always set when the KitCompositionInteractiveSessions is not nil.
-	NewSession []string
-	// SessionPicker opens the session picker.
+	Prompt        []string
+	Resume        []string
+	Continue      []string
+	NewSession    []string
 	SessionPicker []string
-	// List lists the sessions, as declared; it does not start with Entrypoint.
-	List []string
+	List          []string
 }
 
-// KitCompositionCommands is what the kits declare to run the workload: each command is complete for a process start.
 type KitCompositionCommands struct {
-	// Entrypoint is the image entrypoint followed by its cmd; it is started without a pty.
-	Entrypoint []string
-	// Interactive is the command of a terminal session, started with a pty; nil when none is reported.
-	Interactive []string
-	// User is the user of the image config, verbatim; empty when the image sets none.
-	User string
-	// WorkingDir is the working directory of the image config, verbatim; empty when the image sets none.
-	WorkingDir string
-	// Sessions are the agent-sessions verbs, started without a pty; nil when no kit declares them.
-	Sessions *KitCompositionSessions
-	// InteractiveSessions are the agent-interactive-sessions verbs; nil when no kit declares them.
+	Entrypoint          []string
+	Interactive         []string
+	User                string
+	WorkingDir          string
+	Sessions            *KitCompositionSessions
 	InteractiveSessions *KitCompositionInteractiveSessions
 }
 
-// KitComposition is what the kits of a spec compose to.
 type KitComposition struct {
 	Kits         []KitCompositionKit
 	Capabilities []KitCapability
@@ -128,13 +94,12 @@ type KitComposition struct {
 	Commands     KitCompositionCommands
 }
 
-// KitsClient works on kits.
 type KitsClient struct {
 	tr       *transport
 	features *FeaturesClient
 }
 
-// Resolve previews the composition of the kits of the spec without creating anything, by POST /v0/kits/resolve; only the kits of the spec are sent.
+// Resolve previews the kit composition for spec without creating a sandbox.
 func (c *KitsClient) Resolve(ctx context.Context, spec SandboxSpec) (KitComposition, error) {
 	if err := c.features.require(ctx, "kit.resolve"); err != nil {
 		return KitComposition{}, err

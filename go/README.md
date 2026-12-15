@@ -28,7 +28,7 @@ import (
 func main() {
 	ctx := context.Background()
 
-	box, err := sandbox.Create(ctx)
+	box, err := sandbox.CreateSandbox(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -12,246 +12,6 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
-// Defines values for AccountMcpServerAuth.
-const (
-	AccountMcpServerAuthNone  AccountMcpServerAuth = "none"
-	AccountMcpServerAuthOauth AccountMcpServerAuth = "oauth"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerAuth enum.
-func (e AccountMcpServerAuth) Valid() bool {
-	switch e {
-	case AccountMcpServerAuthNone:
-		return true
-	case AccountMcpServerAuthOauth:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerRemoteTransport.
-const (
-	AccountMcpServerRemoteTransportSse            AccountMcpServerRemoteTransport = "sse"
-	AccountMcpServerRemoteTransportStreamableHttp AccountMcpServerRemoteTransport = "streamable_http"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerRemoteTransport enum.
-func (e AccountMcpServerRemoteTransport) Valid() bool {
-	switch e {
-	case AccountMcpServerRemoteTransportSse:
-		return true
-	case AccountMcpServerRemoteTransportStreamableHttp:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerSignIn.
-const (
-	AccountMcpServerSignInNotRequired AccountMcpServerSignIn = "not_required"
-	AccountMcpServerSignInRequired    AccountMcpServerSignIn = "required"
-	AccountMcpServerSignInSignedIn    AccountMcpServerSignIn = "signed_in"
-	AccountMcpServerSignInUnavailable AccountMcpServerSignIn = "unavailable"
-	AccountMcpServerSignInUnknown     AccountMcpServerSignIn = "unknown"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerSignIn enum.
-func (e AccountMcpServerSignIn) Valid() bool {
-	switch e {
-	case AccountMcpServerSignInNotRequired:
-		return true
-	case AccountMcpServerSignInRequired:
-		return true
-	case AccountMcpServerSignInSignedIn:
-		return true
-	case AccountMcpServerSignInUnavailable:
-		return true
-	case AccountMcpServerSignInUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerStatus.
-const (
-	AccountMcpServerStatusFailed  AccountMcpServerStatus = "failed"
-	AccountMcpServerStatusPending AccountMcpServerStatus = "pending"
-	AccountMcpServerStatusReady   AccountMcpServerStatus = "ready"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerStatus enum.
-func (e AccountMcpServerStatus) Valid() bool {
-	switch e {
-	case AccountMcpServerStatusFailed:
-		return true
-	case AccountMcpServerStatusPending:
-		return true
-	case AccountMcpServerStatusReady:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerCreateRequestAuth.
-const (
-	AccountMcpServerCreateRequestAuthNone  AccountMcpServerCreateRequestAuth = "none"
-	AccountMcpServerCreateRequestAuthOauth AccountMcpServerCreateRequestAuth = "oauth"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerCreateRequestAuth enum.
-func (e AccountMcpServerCreateRequestAuth) Valid() bool {
-	switch e {
-	case AccountMcpServerCreateRequestAuthNone:
-		return true
-	case AccountMcpServerCreateRequestAuthOauth:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerPatchAuth.
-const (
-	AccountMcpServerPatchAuthNone  AccountMcpServerPatchAuth = "none"
-	AccountMcpServerPatchAuthOauth AccountMcpServerPatchAuth = "oauth"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerPatchAuth enum.
-func (e AccountMcpServerPatchAuth) Valid() bool {
-	switch e {
-	case AccountMcpServerPatchAuthNone:
-		return true
-	case AccountMcpServerPatchAuthOauth:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerRemoteCreateTransport.
-const (
-	AccountMcpServerRemoteCreateTransportSse            AccountMcpServerRemoteCreateTransport = "sse"
-	AccountMcpServerRemoteCreateTransportStreamableHttp AccountMcpServerRemoteCreateTransport = "streamable_http"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerRemoteCreateTransport enum.
-func (e AccountMcpServerRemoteCreateTransport) Valid() bool {
-	switch e {
-	case AccountMcpServerRemoteCreateTransportSse:
-		return true
-	case AccountMcpServerRemoteCreateTransportStreamableHttp:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerRemotePatchTransport.
-const (
-	AccountMcpServerRemotePatchTransportSse            AccountMcpServerRemotePatchTransport = "sse"
-	AccountMcpServerRemotePatchTransportStreamableHttp AccountMcpServerRemotePatchTransport = "streamable_http"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerRemotePatchTransport enum.
-func (e AccountMcpServerRemotePatchTransport) Valid() bool {
-	switch e {
-	case AccountMcpServerRemotePatchTransportSse:
-		return true
-	case AccountMcpServerRemotePatchTransportStreamableHttp:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerResponseAuth.
-const (
-	AccountMcpServerResponseAuthNone  AccountMcpServerResponseAuth = "none"
-	AccountMcpServerResponseAuthOauth AccountMcpServerResponseAuth = "oauth"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerResponseAuth enum.
-func (e AccountMcpServerResponseAuth) Valid() bool {
-	switch e {
-	case AccountMcpServerResponseAuthNone:
-		return true
-	case AccountMcpServerResponseAuthOauth:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerResponseRemoteTransport.
-const (
-	AccountMcpServerResponseRemoteTransportSse            AccountMcpServerResponseRemoteTransport = "sse"
-	AccountMcpServerResponseRemoteTransportStreamableHttp AccountMcpServerResponseRemoteTransport = "streamable_http"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerResponseRemoteTransport enum.
-func (e AccountMcpServerResponseRemoteTransport) Valid() bool {
-	switch e {
-	case AccountMcpServerResponseRemoteTransportSse:
-		return true
-	case AccountMcpServerResponseRemoteTransportStreamableHttp:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerResponseSignIn.
-const (
-	AccountMcpServerResponseSignInNotRequired AccountMcpServerResponseSignIn = "not_required"
-	AccountMcpServerResponseSignInRequired    AccountMcpServerResponseSignIn = "required"
-	AccountMcpServerResponseSignInSignedIn    AccountMcpServerResponseSignIn = "signed_in"
-	AccountMcpServerResponseSignInUnavailable AccountMcpServerResponseSignIn = "unavailable"
-	AccountMcpServerResponseSignInUnknown     AccountMcpServerResponseSignIn = "unknown"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerResponseSignIn enum.
-func (e AccountMcpServerResponseSignIn) Valid() bool {
-	switch e {
-	case AccountMcpServerResponseSignInNotRequired:
-		return true
-	case AccountMcpServerResponseSignInRequired:
-		return true
-	case AccountMcpServerResponseSignInSignedIn:
-		return true
-	case AccountMcpServerResponseSignInUnavailable:
-		return true
-	case AccountMcpServerResponseSignInUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AccountMcpServerResponseStatus.
-const (
-	AccountMcpServerResponseStatusFailed  AccountMcpServerResponseStatus = "failed"
-	AccountMcpServerResponseStatusPending AccountMcpServerResponseStatus = "pending"
-	AccountMcpServerResponseStatusReady   AccountMcpServerResponseStatus = "ready"
-)
-
-// Valid indicates whether the value is a known member of the AccountMcpServerResponseStatus enum.
-func (e AccountMcpServerResponseStatus) Valid() bool {
-	switch e {
-	case AccountMcpServerResponseStatusFailed:
-		return true
-	case AccountMcpServerResponseStatusPending:
-		return true
-	case AccountMcpServerResponseStatusReady:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for EndpointTokenPermissions.
 const (
 	EndpointTokenPermissionsSandboxesExec EndpointTokenPermissions = "sandboxes_exec"
@@ -374,7 +134,6 @@ const (
 	BindingsCredentials       FeaturesActionInputs = "bindings.credentials"
 	BindingsCredentialsSecret FeaturesActionInputs = "bindings.credentials.secret"
 	BindingsVolumes           FeaturesActionInputs = "bindings.volumes"
-	Mcp                       FeaturesActionInputs = "mcp"
 	OnTimeout                 FeaturesActionInputs = "on_timeout"
 	PolicyIds                 FeaturesActionInputs = "policy_ids"
 	StorageHostPath           FeaturesActionInputs = "storage.host_path"
@@ -388,8 +147,6 @@ func (e FeaturesActionInputs) Valid() bool {
 	case BindingsCredentialsSecret:
 		return true
 	case BindingsVolumes:
-		return true
-	case Mcp:
 		return true
 	case OnTimeout:
 		return true
@@ -690,78 +447,6 @@ func (e KitKind) Valid() bool {
 	case Mixin:
 		return true
 	case Workload:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for McpGatewayStatus.
-const (
-	McpGatewayStatusFailed       McpGatewayStatus = "failed"
-	McpGatewayStatusProvisioning McpGatewayStatus = "provisioning"
-	McpGatewayStatusReady        McpGatewayStatus = "ready"
-	McpGatewayStatusUnspecified  McpGatewayStatus = "unspecified"
-)
-
-// Valid indicates whether the value is a known member of the McpGatewayStatus enum.
-func (e McpGatewayStatus) Valid() bool {
-	switch e {
-	case McpGatewayStatusFailed:
-		return true
-	case McpGatewayStatusProvisioning:
-		return true
-	case McpGatewayStatusReady:
-		return true
-	case McpGatewayStatusUnspecified:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for McpServerType.
-const (
-	McpServerTypeContainer   McpServerType = "container"
-	McpServerTypeRemote      McpServerType = "remote"
-	McpServerTypeStdio       McpServerType = "stdio"
-	McpServerTypeUnspecified McpServerType = "unspecified"
-)
-
-// Valid indicates whether the value is a known member of the McpServerType enum.
-func (e McpServerType) Valid() bool {
-	switch e {
-	case McpServerTypeContainer:
-		return true
-	case McpServerTypeRemote:
-		return true
-	case McpServerTypeStdio:
-		return true
-	case McpServerTypeUnspecified:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for McpServerResponseType.
-const (
-	McpServerResponseTypeContainer   McpServerResponseType = "container"
-	McpServerResponseTypeRemote      McpServerResponseType = "remote"
-	McpServerResponseTypeStdio       McpServerResponseType = "stdio"
-	McpServerResponseTypeUnspecified McpServerResponseType = "unspecified"
-)
-
-// Valid indicates whether the value is a known member of the McpServerResponseType enum.
-func (e McpServerResponseType) Valid() bool {
-	switch e {
-	case McpServerResponseTypeContainer:
-		return true
-	case McpServerResponseTypeRemote:
-		return true
-	case McpServerResponseTypeStdio:
-		return true
-	case McpServerResponseTypeUnspecified:
 		return true
 	default:
 		return false
@@ -1836,36 +1521,6 @@ func (e ListImagesParamsOrderBy) Valid() bool {
 	}
 }
 
-// Defines values for ListMcpServersParamsOrderBy.
-const (
-	ListMcpServersParamsOrderByCreatedAt     ListMcpServersParamsOrderBy = "created_at"
-	ListMcpServersParamsOrderByCreatedAtAsc  ListMcpServersParamsOrderBy = "created_at asc"
-	ListMcpServersParamsOrderByCreatedAtDesc ListMcpServersParamsOrderBy = "created_at desc"
-	ListMcpServersParamsOrderById            ListMcpServersParamsOrderBy = "id"
-	ListMcpServersParamsOrderByIdAsc         ListMcpServersParamsOrderBy = "id asc"
-	ListMcpServersParamsOrderByIdDesc        ListMcpServersParamsOrderBy = "id desc"
-)
-
-// Valid indicates whether the value is a known member of the ListMcpServersParamsOrderBy enum.
-func (e ListMcpServersParamsOrderBy) Valid() bool {
-	switch e {
-	case ListMcpServersParamsOrderByCreatedAt:
-		return true
-	case ListMcpServersParamsOrderByCreatedAtAsc:
-		return true
-	case ListMcpServersParamsOrderByCreatedAtDesc:
-		return true
-	case ListMcpServersParamsOrderById:
-		return true
-	case ListMcpServersParamsOrderByIdAsc:
-		return true
-	case ListMcpServersParamsOrderByIdDesc:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ListPoliciesParamsOrderBy.
 const (
 	ListPoliciesParamsOrderByCreatedAt     ListPoliciesParamsOrderBy = "created_at"
@@ -2163,192 +1818,6 @@ func (e ListVolumesParamsOrderBy) Valid() bool {
 	}
 }
 
-// AccountMcpServer An MCP server of the account, registered with the MCP gateway service. It carries no request header; `remote.url` is the URL as stored, without user information.
-type AccountMcpServer struct {
-	// Attachable Whether a gateway can name the server.
-	Attachable bool `json:"attachable"`
-
-	// Auth What the MCP gateway does to authenticate to the server: `oauth`, the gateway signs the user in to the server and sends the credential; `none`, the gateway adds no credential.
-	Auth      AccountMcpServerAuth `json:"auth"`
-	CreatedAt time.Time            `json:"created_at"`
-
-	// Description Omitted when empty.
-	Description *string `json:"description,omitempty"`
-
-	// EndpointUrl The server's own MCP endpoint on the MCP gateway service. Absent when the gateway does not expose one.
-	EndpointUrl *string `json:"endpoint_url,omitempty"`
-
-	// Etag Revision of the resource without quotes; the `ETag` header carries the quoted form. Visible ASCII except the double quote, as RFC 9110 opaque-tag characters.
-	Etag ETagValue `json:"etag"`
-
-	// Failure Why a resource or an operation failed. A resource carries it while its status is failed; a process has no failed status and no failure.
-	Failure *Failure `json:"failure,omitempty"`
-
-	// Id The server's name: a DNS label of at most 63 characters, unique in the account. For a server registered when a Docker MCP Catalog server was attached to a sandbox, the catalog id.
-	Id string `json:"id"`
-
-	// Remote Where a remote server runs. Absent for a server that is not remote.
-	Remote *struct {
-		// Transport Absent when the server uses a transport this API does not name.
-		Transport *AccountMcpServerRemoteTransport `json:"transport,omitempty"`
-
-		// Url The server's URL as stored, without user information. Its query string and fragment are returned as stored, so a credential placed in them is visible to every caller that can read the account's servers: do not put credentials in the URL.
-		Url string `json:"url"`
-	} `json:"remote,omitempty"`
-
-	// SignIn The calling user's sign-in to the server: `not_required` (the gateway brokers no sign-in), `required` (the user can sign in and holds no usable credential), `signed_in`, `unavailable` (the server needs a sign-in the user cannot start) or `unknown` (the gateway could not tell).
-	SignIn AccountMcpServerSignIn `json:"sign_in"`
-	Status AccountMcpServerStatus `json:"status"`
-
-	// Title Omitted when empty.
-	Title     *string   `json:"title,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-// AccountMcpServerAuth What the MCP gateway does to authenticate to the server: `oauth`, the gateway signs the user in to the server and sends the credential; `none`, the gateway adds no credential.
-type AccountMcpServerAuth string
-
-// AccountMcpServerRemoteTransport Absent when the server uses a transport this API does not name.
-type AccountMcpServerRemoteTransport string
-
-// AccountMcpServerSignIn The calling user's sign-in to the server: `not_required` (the gateway brokers no sign-in), `required` (the user can sign in and holds no usable credential), `signed_in`, `unavailable` (the server needs a sign-in the user cannot start) or `unknown` (the gateway could not tell).
-type AccountMcpServerSignIn string
-
-// AccountMcpServerStatus defines model for AccountMcpServer.Status.
-type AccountMcpServerStatus string
-
-// AccountMcpServerCreateRequest A remote MCP server to add to the account.
-type AccountMcpServerCreateRequest struct {
-	// Auth What the MCP gateway does to authenticate to the server: `oauth`, the gateway signs each user in to the server and sends the credential, discovering the provider and registering a client itself; `none`, the gateway adds no credential. Defaults to `none`.
-	Auth *AccountMcpServerCreateRequestAuth `json:"auth,omitempty"`
-
-	// Description Omitted or empty for none.
-	Description *string `json:"description,omitempty"`
-
-	// Id The server's name, which you choose and cannot change later; a DNS label of at most 63 characters, unique in the account.
-	Id string `json:"id"`
-
-	// Remote Where the remote server runs.
-	Remote AccountMcpServerRemoteCreate `json:"remote"`
-
-	// Title Omitted or empty for none.
-	Title *string `json:"title,omitempty"`
-}
-
-// AccountMcpServerCreateRequestAuth What the MCP gateway does to authenticate to the server: `oauth`, the gateway signs each user in to the server and sends the credential, discovering the provider and registering a client itself; `none`, the gateway adds no credential. Defaults to `none`.
-type AccountMcpServerCreateRequestAuth string
-
-// AccountMcpServerList One page of the account's MCP servers.
-type AccountMcpServerList struct {
-	// UnderscoreInfo Advisory hint for humans and agents; human-readable and never machine-parsed.
-	UnderscoreInfo Info               `json:"_info"`
-	McpServers     []AccountMcpServer `json:"mcp_servers"`
-
-	// NextPageCursor Cursor for the next page, passed unchanged as `page_cursor`; absent on the last page.
-	NextPageCursor *string `json:"next_page_cursor,omitempty"`
-
-	// TotalCount Number of servers matching `filter` when the page was computed; it may differ between pages of one walk.
-	TotalCount int64 `json:"total_count"`
-}
-
-// AccountMcpServerPatch JSON Merge Patch of an MCP server. Null values are rejected with 400.
-type AccountMcpServerPatch struct {
-	// Auth `oauth` makes the gateway sign each user in to the server; `none` makes it add no credential and drops the OAuth settings of the server's definition. The current value changes nothing.
-	Auth *AccountMcpServerPatchAuth `json:"auth,omitempty"`
-
-	// Description New description; an empty string clears it.
-	Description *string `json:"description,omitempty"`
-
-	// Remote The parts of `remote` to change; a part left out keeps its value.
-	Remote *AccountMcpServerRemotePatch `json:"remote,omitempty"`
-
-	// Title New title; an empty string clears it.
-	Title *string `json:"title,omitempty"`
-}
-
-// AccountMcpServerPatchAuth `oauth` makes the gateway sign each user in to the server; `none` makes it add no credential and drops the OAuth settings of the server's definition. The current value changes nothing.
-type AccountMcpServerPatchAuth string
-
-// AccountMcpServerRemoteCreate Where the remote server runs.
-type AccountMcpServerRemoteCreate struct {
-	// Transport Defaults to `streamable_http`.
-	Transport *AccountMcpServerRemoteCreateTransport `json:"transport,omitempty"`
-
-	// Url The server's http or https URL. It is stored as given and returned without user information: anything in its query string is visible to every caller that can read the account's servers, so do not put credentials in the URL.
-	Url string `json:"url"`
-}
-
-// AccountMcpServerRemoteCreateTransport Defaults to `streamable_http`.
-type AccountMcpServerRemoteCreateTransport string
-
-// AccountMcpServerRemotePatch The parts of `remote` to change; a part left out keeps its value.
-type AccountMcpServerRemotePatch struct {
-	Transport *AccountMcpServerRemotePatchTransport `json:"transport,omitempty"`
-
-	// Url The server's http or https URL. It is stored as given and returned without user information: anything in its query string is visible to every caller that can read the account's servers, so do not put credentials in the URL.
-	Url *string `json:"url,omitempty"`
-}
-
-// AccountMcpServerRemotePatchTransport defines model for AccountMcpServerRemotePatch.Transport.
-type AccountMcpServerRemotePatchTransport string
-
-// AccountMcpServerResponse defines model for AccountMcpServerResponse.
-type AccountMcpServerResponse struct {
-	// UnderscoreInfo Advisory hint for humans and agents; human-readable and never machine-parsed.
-	UnderscoreInfo Info `json:"_info"`
-
-	// Attachable Whether a gateway can name the server.
-	Attachable bool `json:"attachable"`
-
-	// Auth What the MCP gateway does to authenticate to the server: `oauth`, the gateway signs the user in to the server and sends the credential; `none`, the gateway adds no credential.
-	Auth      AccountMcpServerResponseAuth `json:"auth"`
-	CreatedAt time.Time                    `json:"created_at"`
-
-	// Description Omitted when empty.
-	Description *string `json:"description,omitempty"`
-
-	// EndpointUrl The server's own MCP endpoint on the MCP gateway service. Absent when the gateway does not expose one.
-	EndpointUrl *string `json:"endpoint_url,omitempty"`
-
-	// Etag Revision of the resource without quotes; the `ETag` header carries the quoted form. Visible ASCII except the double quote, as RFC 9110 opaque-tag characters.
-	Etag ETagValue `json:"etag"`
-
-	// Failure Why a resource or an operation failed. A resource carries it while its status is failed; a process has no failed status and no failure.
-	Failure *Failure `json:"failure,omitempty"`
-
-	// Id The server's name: a DNS label of at most 63 characters, unique in the account. For a server registered when a Docker MCP Catalog server was attached to a sandbox, the catalog id.
-	Id string `json:"id"`
-
-	// Remote Where a remote server runs. Absent for a server that is not remote.
-	Remote *struct {
-		// Transport Absent when the server uses a transport this API does not name.
-		Transport *AccountMcpServerResponseRemoteTransport `json:"transport,omitempty"`
-
-		// Url The server's URL as stored, without user information. Its query string and fragment are returned as stored, so a credential placed in them is visible to every caller that can read the account's servers: do not put credentials in the URL.
-		Url string `json:"url"`
-	} `json:"remote,omitempty"`
-
-	// SignIn The calling user's sign-in to the server: `not_required` (the gateway brokers no sign-in), `required` (the user can sign in and holds no usable credential), `signed_in`, `unavailable` (the server needs a sign-in the user cannot start) or `unknown` (the gateway could not tell).
-	SignIn AccountMcpServerResponseSignIn `json:"sign_in"`
-	Status AccountMcpServerResponseStatus `json:"status"`
-
-	// Title Omitted when empty.
-	Title     *string   `json:"title,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-// AccountMcpServerResponseAuth What the MCP gateway does to authenticate to the server: `oauth`, the gateway signs the user in to the server and sends the credential; `none`, the gateway adds no credential.
-type AccountMcpServerResponseAuth string
-
-// AccountMcpServerResponseRemoteTransport Absent when the server uses a transport this API does not name.
-type AccountMcpServerResponseRemoteTransport string
-
-// AccountMcpServerResponseSignIn The calling user's sign-in to the server: `not_required` (the gateway brokers no sign-in), `required` (the user can sign in and holds no usable credential), `signed_in`, `unavailable` (the server needs a sign-in the user cannot start) or `unknown` (the gateway could not tell).
-type AccountMcpServerResponseSignIn string
-
-// AccountMcpServerResponseStatus defines model for AccountMcpServerResponse.Status.
-type AccountMcpServerResponseStatus string
-
 // ETagValue Revision of the resource without quotes; the `ETag` header carries the quoted form. Visible ASCII except the double quote, as RFC 9110 opaque-tag characters.
 type ETagValue = string
 
@@ -2406,7 +1875,7 @@ type ErrorDetails struct {
 	Header    *string `json:"header,omitempty"`
 	Operation *string `json:"operation,omitempty"`
 
-	// Reason Uppercase reason naming the classified cause, for example RATE_LIMITED, QUOTA_EXCEEDED, NAME_IN_USE, REQUEST_ID_IN_USE, VOLUME_ATTACHED, POLICY_MANAGED_BY_SANDBOX, MCP_SERVER_NOT_REMOTE, SECRET_MANAGED_BY_SANDBOX, SANDBOX_OWNS_SECRETS, KIT_ADMISSION_REJECTED, CREDENTIAL_UNBOUND, BINDING_REJECTED, BINDING_APPROVAL_REQUIRED, SERVICE_TYPE_IN_USE or SESSION_EXPIRED. Absent when the error has no classified cause.
+	// Reason Uppercase reason naming the classified cause, for example RATE_LIMITED, QUOTA_EXCEEDED, NAME_IN_USE, REQUEST_ID_IN_USE, VOLUME_ATTACHED, POLICY_MANAGED_BY_SANDBOX, SECRET_MANAGED_BY_SANDBOX, SANDBOX_OWNS_SECRETS, KIT_ADMISSION_REJECTED, CREDENTIAL_UNBOUND, BINDING_REJECTED, BINDING_APPROVAL_REQUIRED, SERVICE_TYPE_IN_USE or SESSION_EXPIRED. Absent when the error has no classified cause.
 	Reason *string `json:"reason,omitempty"`
 	State  *string `json:"state,omitempty"`
 }
@@ -2514,27 +1983,6 @@ type FeaturesActions struct {
 
 	// KitResolve Behaviour of one action. Aspects that do not apply to the action are omitted.
 	KitResolve FeaturesAction `json:"kit.resolve"`
-
-	// McpgatewayAttachMcpServer Behaviour of one action. Aspects that do not apply to the action are omitted.
-	McpgatewayAttachMcpServer FeaturesAction `json:"mcpgateway.attach_mcp_server"`
-
-	// McpgatewayGet Behaviour of one action. Aspects that do not apply to the action are omitted.
-	McpgatewayGet FeaturesAction `json:"mcpgateway.get"`
-
-	// McpserverCreate Behaviour of one action. Aspects that do not apply to the action are omitted.
-	McpserverCreate FeaturesAction `json:"mcpserver.create"`
-
-	// McpserverDelete Behaviour of one action. Aspects that do not apply to the action are omitted.
-	McpserverDelete FeaturesAction `json:"mcpserver.delete"`
-
-	// McpserverGet Behaviour of one action. Aspects that do not apply to the action are omitted.
-	McpserverGet FeaturesAction `json:"mcpserver.get"`
-
-	// McpserverList Behaviour of one action. Aspects that do not apply to the action are omitted.
-	McpserverList FeaturesAction `json:"mcpserver.list"`
-
-	// McpserverUpdate Behaviour of one action. Aspects that do not apply to the action are omitted.
-	McpserverUpdate FeaturesAction `json:"mcpserver.update"`
 
 	// NetworkpolicyGet Behaviour of one action. Aspects that do not apply to the action are omitted.
 	NetworkpolicyGet FeaturesAction `json:"networkpolicy.get"`
@@ -3176,56 +2624,6 @@ type KitCompositionWarningCode string
 
 // KitKind Kind of a kit, from its descriptor. Exactly one workload kit is composed with any number of mixins.
 type KitKind string
-
-// McpGateway defines model for McpGateway.
-type McpGateway struct {
-	// UnderscoreInfo Advisory hint for humans and agents; human-readable and never machine-parsed.
-	UnderscoreInfo Info `json:"_info"`
-
-	// Etag Revision of the resource without quotes; the `ETag` header carries the quoted form. Visible ASCII except the double quote, as RFC 9110 opaque-tag characters.
-	Etag *ETagValue `json:"etag,omitempty"`
-
-	// Id Immutable identifier of this gateway, distinct from the sandbox id. Omitted when the gateway has none.
-	Id *string `json:"id,omitempty"`
-
-	// Name Resource name of the gateway, `sandboxes/<sandbox_id>/mcp-gateway`.
-	Name string `json:"name"`
-
-	// Reused Omitted when false.
-	Reused  *bool            `json:"reused,omitempty"`
-	Servers []McpServer      `json:"servers"`
-	Status  McpGatewayStatus `json:"status"`
-	Url     string           `json:"url"`
-}
-
-// McpGatewayStatus defines model for McpGateway.Status.
-type McpGatewayStatus string
-
-// McpServer defines model for McpServer.
-type McpServer struct {
-	Name string        `json:"name"`
-	Type McpServerType `json:"type"`
-}
-
-// McpServerType defines model for McpServer.Type.
-type McpServerType string
-
-// McpServerAttachRequest defines model for McpServerAttachRequest.
-type McpServerAttachRequest struct {
-	// Server The Docker MCP Catalog id of a remote server, for example `notion-remote`; must not be blank. Attaching records the server on the gateway; it does not sign the account in to that server.
-	Server string `json:"server"`
-}
-
-// McpServerResponse defines model for McpServerResponse.
-type McpServerResponse struct {
-	// UnderscoreInfo Advisory hint for humans and agents; human-readable and never machine-parsed.
-	UnderscoreInfo Info                  `json:"_info"`
-	Name           string                `json:"name"`
-	Type           McpServerResponseType `json:"type"`
-}
-
-// McpServerResponseType defines model for McpServerResponse.Type.
-type McpServerResponseType string
 
 // NetworkPolicy defines model for NetworkPolicy.
 type NetworkPolicy struct {
@@ -4008,15 +3406,6 @@ type SandboxCreateKit struct {
 	Ref string `json:"ref"`
 }
 
-// SandboxCreateMcp Asks for a managed MCP gateway, wired before the workload starts; a sandbox has an MCP gateway only when it is created with `mcp`. `{}` asks for a gateway without servers, to which servers are attached afterwards with `POST /v0/sandboxes/{sandbox_id}/mcp-gateway/servers`. The create waits for the gateway to be ready; the gateway is read at `GET /v0/sandboxes/{sandbox_id}/mcp-gateway` and is deleted with the sandbox. Accepted only where `sandbox.create` lists `mcp` in its feature `inputs`; on any other host a request carrying `mcp` is refused with 400 `unsupported`. A server the Docker MCP Catalog does not list is refused with 400 `invalid_argument` and `details.reason` `MCP_SERVER_UNKNOWN`, and a server that is not a remote server with 400 `invalid_argument` and `MCP_SERVER_UNSUPPORTED`, both with `details.field` `mcp.servers[<i>]`, or `mcp.servers` when the item cannot be told; an account with no stored Docker credential, which the gateway needs, is refused with 409 `conflict` and `details.reason` `DOCKER_CREDENTIAL_REQUIRED`: store one with `POST /v0/identity/exchange`, then retry.
-type SandboxCreateMcp struct {
-	// Servers The servers the gateway starts with, each the Docker MCP Catalog id of a remote server, for example `notion-remote`; an item must not be blank. The list is passed on as sent: no limit on its length and no check for duplicates. A server on the gateway is recorded there; the account is not signed in to it.
-	Servers *[]string `json:"servers,omitempty"`
-
-	// Static False when omitted. By default the workload in the sandbox can add servers to its own gateway at run time; with `true` the gateway serves exactly the requested servers and the workload cannot extend the set. An attach through `POST /v0/sandboxes/{sandbox_id}/mcp-gateway/servers` still works on such a gateway. Cannot be changed after creation and is not shown on the gateway read.
-	Static *bool `json:"static,omitempty"`
-}
-
 // SandboxCreatePlatform defines model for SandboxCreatePlatform.
 type SandboxCreatePlatform struct {
 	Architecture string `json:"architecture"`
@@ -4045,9 +3434,6 @@ type SandboxCreateRequest struct {
 
 	// Labels At most 32 labels, with keys of 1 to 128 bytes and values of at most 256 bytes.
 	Labels *map[string]string `json:"labels,omitempty"`
-
-	// Mcp Asks for a managed MCP gateway, wired before the workload starts; a sandbox has an MCP gateway only when it is created with `mcp`. `{}` asks for a gateway without servers, to which servers are attached afterwards with `POST /v0/sandboxes/{sandbox_id}/mcp-gateway/servers`. The create waits for the gateway to be ready; the gateway is read at `GET /v0/sandboxes/{sandbox_id}/mcp-gateway` and is deleted with the sandbox. Accepted only where `sandbox.create` lists `mcp` in its feature `inputs`; on any other host a request carrying `mcp` is refused with 400 `unsupported`. A server the Docker MCP Catalog does not list is refused with 400 `invalid_argument` and `details.reason` `MCP_SERVER_UNKNOWN`, and a server that is not a remote server with 400 `invalid_argument` and `MCP_SERVER_UNSUPPORTED`, both with `details.field` `mcp.servers[<i>]`, or `mcp.servers` when the item cannot be told; an account with no stored Docker credential, which the gateway needs, is refused with 409 `conflict` and `details.reason` `DOCKER_CREDENTIAL_REQUIRED`: store one with `POST /v0/identity/exchange`, then retry.
-	Mcp *SandboxCreateMcp `json:"mcp,omitempty"`
 
 	// OnTimeout Action the sandbox takes when its deadline passes, with or without `timeout_seconds`. Chosen at create only: `PATCH /v0/sandboxes/{sandbox_id}` cannot change it. When omitted the host chooses, and the sandbox shows the action in `on_timeout`. Accepted only where `sandbox.create` lists `on_timeout` in its feature `inputs`; on any other host a request carrying it is refused with 400 `unsupported`.
 	OnTimeout *SandboxOnTimeout      `json:"on_timeout,omitempty"`
@@ -4855,12 +4241,6 @@ type LastEventId = string
 // Limit defines model for Limit.
 type Limit = int
 
-// McpServerFilter defines model for McpServerFilter.
-type McpServerFilter = string
-
-// McpServerId defines model for McpServerId.
-type McpServerId = string
-
 // NoFilter defines model for NoFilter.
 type NoFilter = string
 
@@ -5001,7 +4381,7 @@ type ListImagesParams struct {
 	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
 	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
 
-	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `id` (a resource id), `display_name` and `status` (one of the image statuses). Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `display_name` and `status` (one of the image statuses). Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *ImageFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy One of `created_at` or `id`, optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`. Any other value is rejected with 400 `invalid_argument`.
@@ -5038,42 +4418,6 @@ type UpdateImageParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
-// ListMcpServersParams defines parameters for ListMcpServers.
-type ListMcpServersParams struct {
-	// Limit Page size, an integer from 1 to 100; the default is 50. A value outside that range is rejected with 400 `out_of_range`; a repeated or non-integer value with 400 `invalid_argument`.
-	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
-	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
-
-	// Filter Comma-separated terms, all of which must match; each key and operator must be unique. Terms: `id=<id>`; `status=` `pending`, `ready` or `failed`; `sign_in=` `not_required`, `required`, `signed_in`, `unavailable` or `unknown`; `attachable=` `true` or `false`; `created_at>=<timestamp>` (created at or after the RFC 3339 instant, inclusive); `created_at<<timestamp>` (created strictly before it). Percent-encode `<`, `>` and `+` in the query string. Any other term is rejected with 400 `invalid_argument`.
-	Filter *McpServerFilter `form:"filter,omitempty" json:"filter,omitempty"`
-
-	// OrderBy One of `created_at` or `id`, optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`. Any other value is rejected with 400 `invalid_argument`.
-	OrderBy *ListMcpServersParamsOrderBy `form:"order_by,omitempty" json:"order_by,omitempty"`
-}
-
-// ListMcpServersParamsOrderBy defines parameters for ListMcpServers.
-type ListMcpServersParamsOrderBy string
-
-// DeleteMcpServerParams defines parameters for DeleteMcpServer.
-type DeleteMcpServerParams struct {
-	// IfMatch One quoted strong ETag. A stale value returns 412; `*`, weak tags and malformed values return 400. Omit to write without a client precondition.
-	IfMatch *IfMatch `json:"If-Match,omitempty"`
-}
-
-// GetMcpServerParams defines parameters for GetMcpServer.
-type GetMcpServerParams struct {
-	// IfNoneMatch An ETag list or `*`. A match returns 304 Not Modified; a malformed value returns 400.
-	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
-}
-
-// UpdateMcpServerParams defines parameters for UpdateMcpServer.
-type UpdateMcpServerParams struct {
-	// IfMatch One quoted strong ETag. A stale value returns 412; `*`, weak tags and malformed values return 400. Omit to write without a client precondition.
-	IfMatch *IfMatch `json:"If-Match,omitempty"`
-}
-
 // GetOpenAPIDocumentParams defines parameters for GetOpenAPIDocument.
 type GetOpenAPIDocumentParams struct {
 	// IfNoneMatch An ETag list or `*`. A match returns 304 Not Modified; a malformed value returns 400.
@@ -5094,7 +4438,7 @@ type GetOperationEventsParams struct {
 
 // ListPoliciesParams defines parameters for ListPolicies.
 type ListPoliciesParams struct {
-	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `id` (a resource id), `display_name` and `managed_by` (`owner`, `sandbox` or `unspecified`). Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `display_name` and `managed_by` (`owner`, `sandbox` or `unspecified`). Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *PolicyFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy `created_at`, optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`. Any other value is rejected with 400 `invalid_argument`.
@@ -5148,7 +4492,7 @@ type ListSandboxesParams struct {
 	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
 	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
 
-	// Filter Comma-separated `key=value` terms, all of which must match; keys must be unique. Keys: `display_name`, `kit_name` (the `name` of the workload kit in `kits`), `id` (a resource id), and `status` (one of the lifecycle statuses except `unspecified`). Values are at most 256 characters and contain no comma. Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Comma-separated `key=value` terms, all of which must match; keys must be unique. Keys: `display_name`, `kit_name` (the `name` of the workload kit in `kits`), and `status` (one of the lifecycle statuses except `unspecified`). Values are at most 256 characters and contain no comma. Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy One of `created_at`, `id`, each optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`.
@@ -5221,12 +4565,6 @@ type ImportSandboxFilesParams struct {
 	Path SandboxFilePath `form:"path" json:"path"`
 }
 
-// GetMcpGatewayParams defines parameters for GetMcpGateway.
-type GetMcpGatewayParams struct {
-	// IfNoneMatch An ETag list or `*`. A match returns 304 Not Modified; a malformed value returns 400.
-	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
-}
-
 // GetNetworkPolicyParams defines parameters for GetNetworkPolicy.
 type GetNetworkPolicyParams struct {
 	// AcceptedSelectorVersions Selector versions the caller can interpret in `exact.nodes`. Repeat the parameter for several values; at most 8 values of 1 to 64 characters each, without duplicates.
@@ -5262,7 +4600,7 @@ type ListPortsParams struct {
 	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
 	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
 
-	// Filter Comma-separated `key=value` terms, all of which must match; keys must be unique. Keys: `id` (the port number, 1 to 65535) and `protocol` (one of `tcp`, `tcp4`, `tcp6`; a port matches when any of its bindings has that protocol). Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Exact-match term `protocol=<value>` (one of `tcp`, `tcp4`, `tcp6`; a port matches when any of its bindings has that protocol). Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy Sort by port number using `id`, `id asc` or `id desc`. Defaults to `id asc`.
@@ -5298,7 +4636,7 @@ type ListProcessesParams struct {
 	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
 	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
 
-	// Filter Comma-separated `key=value` terms, all of which must match; keys must be unique. Keys: `id` (a process id), `tag` (a process `tag`, matched exactly, up to 256 characters) and `status` (`running` or `exited`). Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Comma-separated `key=value` terms, all of which must match; keys must be unique. Keys: `tag` (a process `tag`, matched exactly, up to 256 characters) and `status` (`running` or `exited`). Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy `created_at`, optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`. Any other value is rejected with 400 `invalid_argument`.
@@ -5462,7 +4800,7 @@ type ListSecretsParams struct {
 	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
 	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
 
-	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `id` (a resource id), `display_name` and `sandbox_id` (the id of the sandbox the secret belongs to). Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `display_name` and `sandbox_id` (the id of the sandbox the secret belongs to). Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *SecretFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy One of `created_at` or `id`, optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`. Any other value is rejected with 400 `invalid_argument`.
@@ -5519,7 +4857,7 @@ type ListSnapshotsParams struct {
 	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
 	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
 
-	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `id` (a resource id) and `display_name`. Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Exact-match term of the form `display_name=<value>`. Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *ResourceFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy One of `created_at` or `id`, optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`. Any other value is rejected with 400 `invalid_argument`.
@@ -5555,7 +4893,7 @@ type ListVolumesParams struct {
 	// PageCursor Pass `next_page_cursor` from the previous page unchanged, with the same `filter` and `order_by`.
 	PageCursor *PageCursor `form:"page_cursor,omitempty" json:"page_cursor,omitempty"`
 
-	// Filter Comma-separated exact-match terms of the form `key=value`, all of which must match; keys must be unique. Keys: `id` (a resource id) and `display_name`. Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
+	// Filter Exact-match term of the form `display_name=<value>`. Values have no comma or control character. Any other key or value is rejected with 400 `invalid_argument`.
 	Filter *ResourceFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// OrderBy One of `created_at` or `id`, optionally followed by `asc` or `desc`; a bare key means `asc`. The default is `created_at desc`. Any other value is rejected with 400 `invalid_argument`.
@@ -5604,12 +4942,6 @@ type UpdateImageApplicationMergePatchPlusJSONRequestBody = ImagePatch
 // ResolveKitsJSONRequestBody defines body for ResolveKits for application/json ContentType.
 type ResolveKitsJSONRequestBody = KitCompositionRequest
 
-// CreateMcpServerJSONRequestBody defines body for CreateMcpServer for application/json ContentType.
-type CreateMcpServerJSONRequestBody = AccountMcpServerCreateRequest
-
-// UpdateMcpServerApplicationMergePatchPlusJSONRequestBody defines body for UpdateMcpServer for application/merge-patch+json ContentType.
-type UpdateMcpServerApplicationMergePatchPlusJSONRequestBody = AccountMcpServerPatch
-
 // CreatePolicyJSONRequestBody defines body for CreatePolicy for application/json ContentType.
 type CreatePolicyJSONRequestBody = PolicyCreateRequest
 
@@ -5627,9 +4959,6 @@ type CreateEndpointTokenJSONRequestBody = EndpointTokenRequest
 
 // ExecProcessJSONRequestBody defines body for ExecProcess for application/json ContentType.
 type ExecProcessJSONRequestBody = ProcessExecRequest
-
-// AttachMcpServerJSONRequestBody defines body for AttachMcpServer for application/json ContentType.
-type AttachMcpServerJSONRequestBody = McpServerAttachRequest
 
 // CreatePortJSONRequestBody defines body for CreatePort for application/json ContentType.
 type CreatePortJSONRequestBody = PortCreateRequest

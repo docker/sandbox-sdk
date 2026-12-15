@@ -33,7 +33,7 @@ func TestFeaturesGetReturnsActionsFromTheAPI(t *testing.T) {
 		t.Fatalf("sandbox.list = %+v", list)
 	}
 	create := features.Actions["sandbox.create"]
-	if create.Served || create.Replay != "optional" || !reflect.DeepEqual(create.Inputs, []string{"mcp"}) {
+	if create.Served || create.Replay != "optional" || !reflect.DeepEqual(create.Inputs, []string{"policy_ids"}) {
 		t.Fatalf("sandbox.create = %+v", create)
 	}
 }

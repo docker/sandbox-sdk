@@ -1,11 +1,10 @@
 package sandbox_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -33,7 +32,7 @@ func processSandboxWithAuth(t *testing.T, handler http.HandlerFunc, auth sandbox
 		}
 		handler(w, r)
 	})
-	client := newClient(t, api, auth, append([]sandbox.CloudOption{sandbox.WithPollInterval(0)}, opts...)...)
+	client := newClient(t, api, auth, append([]sandbox.CloudOption{sandbox.WithClientPollInterval(0)}, opts...)...)
 	handle, err := client.Sandboxes.Get(context.Background(), "sbx1")
 	if err != nil {
 		t.Fatal(err)
@@ -98,87 +97,66 @@ func jsonAnswer(status int, body string) func(w http.ResponseWriter) {
 
 func notModified(w http.ResponseWriter) { w.WriteHeader(http.StatusNotModified) }
 
-func TestExecSendsTheCommandWithItsFieldsAndReturnsDecodedOutput(t *testing.T) {
+func TestStartSendsTheCommandWithItsFieldsAndReturnsTheProcess(t *testing.T) {
 	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, `{"exit_code":0,"stdout":"b3V0","stderr":"ZXJy","incomplete":false,"_info":"i"}`)
+		writeJSON(w, http.StatusCreated, processJSON("p1", "running", "pe1"))
 	})
 
 	cmd := handle.Command("sh", "-c", "x")
-	cmd.Env, cmd.WorkingDir, cmd.User = map[string]string{"A": "1"}, "/w", "agent"
+	cmd.Env, cmd.Dir, cmd.User = []string{"A=1", "B=x=y", "A=2", "EMPTY="}, "/w", "agent"
 
-	result, err := cmd.Exec(context.Background())
+	proc, err := cmd.Start(context.Background())
 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := (sandbox.ProcessExecResult{ExitCode: 0, Stdout: []byte("out"), Stderr: []byte("err"), Incomplete: false}); !reflect.DeepEqual(result, got) {
-		t.Fatalf("result = %+v, want %+v", result, got)
+	if proc.ID() != "p1" || proc.Status() != sandbox.ProcessStatusRunning {
+		t.Fatalf("proc = %s", proc)
 	}
 	sent := processRequests(log)
-	if len(sent) != 1 || sent[0].String() != "POST /v0/sandboxes/sbx1/exec" {
+	if len(sent) != 1 || sent[0].String() != "POST /v0/sandboxes/sbx1/processes" {
 		t.Fatalf("requests = %v", log.lines())
 	}
-	want := map[string]any{"cmd": []any{"sh", "-c", "x"}, "env": map[string]any{"A": "1"}, "working_dir": "/w", "user": "agent"}
+	want := map[string]any{
+		"cmd":         []any{"sh", "-c", "x"},
+		"env":         map[string]any{"A": "2", "B": "x=y", "EMPTY": ""},
+		"working_dir": "/w",
+		"user":        "agent",
+	}
 	if got := decodeBody(t, sent[0].body); !reflect.DeepEqual(got, want) {
 		t.Fatalf("body = %v, want %v", got, want)
 	}
-	if hasHeader(sent[0], "Idempotency-Key") {
-		t.Fatal("exec carries an Idempotency-Key")
-	}
 }
 
-func TestExecReturnsNonZeroExitAsAResult(t *testing.T) {
-	handle, _ := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, `{"exit_code":3,"stdout":"","stderr":"","incomplete":false,"_info":"i"}`)
+func TestCmdRefusesInvalidEnvEntriesBeforeAnyRequest(t *testing.T) {
+	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
 	})
+	for _, entry := range []string{"", "NO_EQUALS", "=value"} {
+		t.Run(fmt.Sprintf("%q", entry), func(t *testing.T) {
+			cmd := handle.Command("true")
+			cmd.Env = []string{entry}
 
-	result, err := handle.Command("false").Exec(context.Background())
+			_, err := cmd.Start(context.Background())
 
-	if err != nil || result.ExitCode != 3 {
-		t.Fatalf("result = %+v, err = %v", result, err)
+			if !errors.Is(err, sandbox.ErrInvalidArgument) {
+				t.Fatalf("err = %v, want ErrInvalidArgument", err)
+			}
+		})
+	}
+	if len(processRequests(log)) != 0 {
+		t.Fatalf("requests = %v", log.lines())
 	}
 }
 
-func TestExecAboveTheOutputCapReturnsThePartialResultMarkedIncomplete(t *testing.T) {
-	const capBytes = 4 << 20
-	stdout := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("a"), capBytes))
-	handle, _ := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, `{"exit_code":0,"stdout":"`+stdout+`","stderr":"","incomplete":true,"_info":"i"}`)
-	})
-
-	result, err := handle.Command("yes").Exec(context.Background())
-
-	if err != nil {
-		t.Fatalf("err = %v, want none: the partial result is the answer", err)
+func TestCmdStringJoinsArgs(t *testing.T) {
+	var zero sandbox.Cmd
+	if got := zero.String(); got != "" {
+		t.Fatalf("zero.String() = %q, want empty", got)
 	}
-	if !result.Incomplete {
-		t.Fatal("result.Incomplete = false, want true")
-	}
-	if len(result.Stdout) != capBytes || len(bytes.TrimLeft(result.Stdout, "a")) != 0 {
-		t.Fatalf("Stdout has %d bytes, want %d bytes of a", len(result.Stdout), capBytes)
-	}
-}
-
-func TestExecIsNotRetriedOn503(t *testing.T) {
-	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) { answerUnavailable(w) },
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Millisecond, MaxDelay: time.Second}))
-
-	_, err := handle.Command("true").Exec(context.Background())
-
-	var apiErr *sandbox.Error
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("err = %v, want a 503", err)
-	}
-	if got := len(processRequests(log)); got != 1 {
-		t.Fatalf("%d exec requests, want 1", got)
-	}
-}
-
-func TestExecTakesNoOptions(t *testing.T) {
-	exec := (*sandbox.Cmd).Exec
-
-	if got := reflect.TypeOf(exec).NumIn(); got != 2 {
-		t.Fatalf("Exec takes %d parameters, want the command and the context only", got)
+	var box *sandbox.Sandbox
+	if got := box.Command("echo", "hello", "world").String(); got != "echo hello world" {
+		t.Fatalf("String() = %q, want %q", got, "echo hello world")
 	}
 }
 
@@ -188,7 +166,7 @@ func TestStartSendsTheStartRequestWithAnIdempotencyKey(t *testing.T) {
 	})
 
 	process, err := handle.Command("sh").Start(context.Background(),
-		sandbox.WithLabel("build"), sandbox.WithTag("s1"), sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80}))
+		sandbox.WithProcessLabel("build"), sandbox.WithProcessTag("s1"), sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80}))
 
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +195,7 @@ func TestStartRetriesWithTheSameIdempotencyKey(t *testing.T) {
 	handle, log := processSandbox(t, answerInOrder(t,
 		answerUnavailable,
 		jsonAnswer(http.StatusCreated, processJSON("p1", "running", "pe1")),
-	), sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, MaxDelay: time.Second}))
+	), sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, MaxDelay: time.Second}))
 
 	if _, err := handle.Command("sh").Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -233,11 +211,11 @@ func TestStartRetriesWithTheSameIdempotencyKey(t *testing.T) {
 	}
 }
 
-func TestStartOptionsAreNotCallOptions(t *testing.T) {
-	options := map[string]sandbox.StartOption{
-		"WithLabel": sandbox.WithLabel("x"),
-		"WithTag":   sandbox.WithTag("s"),
-		"WithPTY":   sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 1, Cols: 1}),
+func TestProcessOptionsAreNotCallOptions(t *testing.T) {
+	options := map[string]sandbox.ProcessOption{
+		"WithProcessLabel": sandbox.WithProcessLabel("x"),
+		"WithProcessTag":   sandbox.WithProcessTag("s"),
+		"WithProcessPTY":   sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 1, Cols: 1}),
 	}
 	for name, option := range options {
 		t.Run(name, func(t *testing.T) {
@@ -248,13 +226,13 @@ func TestStartOptionsAreNotCallOptions(t *testing.T) {
 	}
 }
 
-func TestGetProcessTakesTheETagFromTheHeaderWhenTheBodyHasNone(t *testing.T) {
+func TestProcessTakesTheETagFromTheHeaderWhenTheBodyHasNone(t *testing.T) {
 	handle, _ := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("ETag", `"h1"`)
 		writeJSON(w, http.StatusOK, `{"id":"p1","status":"running","label":"","last_stream_sequence":"0","_info":"i"}`)
 	})
 
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +242,7 @@ func TestGetProcessTakesTheETagFromTheHeaderWhenTheBodyHasNone(t *testing.T) {
 	}
 }
 
-func TestListProcessesSendsFilterOrderAndLimit(t *testing.T) {
+func TestProcessesSendsFilterOrderAndLimit(t *testing.T) {
 	handle, log := processSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("page_cursor") == "c2" {
 			writeJSON(w, http.StatusOK, `{"processes":[{"id":"p2","status":"exited","label":"","last_stream_sequence":"0"}],"total_count":2,"_info":"i"}`)
@@ -274,7 +252,7 @@ func TestListProcessesSendsFilterOrderAndLimit(t *testing.T) {
 	})
 
 	var ids []string
-	for process, err := range handle.ListProcesses(context.Background(), sandbox.ProcessListOptions{
+	for process, err := range handle.Processes(context.Background(), sandbox.ListProcessesOptions{
 		Tag: "s1", Status: sandbox.ProcessStatusExited, OrderBy: sandbox.ProcessOrderCreatedAtAsc, Limit: 10,
 	}) {
 		if err != nil {
@@ -299,10 +277,10 @@ func TestListProcessesSendsFilterOrderAndLimit(t *testing.T) {
 	}
 }
 
-func TestListProcessesRefusesATagWithAComma(t *testing.T) {
+func TestProcessesRefusesATagWithAComma(t *testing.T) {
 	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
 
-	_, err := handle.ListProcessesPage(context.Background(), sandbox.ProcessListOptions{Tag: "a,b"}, "")
+	_, err := handle.ProcessesPage(context.Background(), sandbox.ListProcessesOptions{Tag: "a,b"}, "")
 
 	if err == nil || !strings.Contains(err.Error(), "contains a comma") {
 		t.Fatalf("err = %v", err)
@@ -319,7 +297,7 @@ func TestWaitPollsWithIfNoneMatchUntilTheProcessExits(t *testing.T) {
 		jsonAnswer(http.StatusOK, processJSON("p1", "exited", "b")),
 		outputPage(``, "5", `{"exit_code":3,"reason":"normal"}`),
 	))
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +327,7 @@ func TestWaitOnAnExitedHandleReadsOnlyTheExit(t *testing.T) {
 		jsonAnswer(http.StatusOK, processJSON("p1", "exited", "a")),
 		outputPage(``, "5", `{"exit_code":3,"reason":"normal"}`),
 	))
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +352,7 @@ func TestWaitWithoutAnExitInTheOutputIsAnError(t *testing.T) {
 		jsonAnswer(http.StatusOK, processJSON("p1", "exited", "a")),
 		outputPage(``, "5", ""),
 	))
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +366,7 @@ func TestWaitWithoutAnExitInTheOutputIsAnError(t *testing.T) {
 
 func TestWaitReturnsTheContextErrorWhenTheContextEnds(t *testing.T) {
 	handle, _ := processSandbox(t, answerInOrder(t, jsonAnswer(http.StatusOK, processJSON("p1", "running", "a"))))
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +398,7 @@ func runningProcess(t *testing.T, handler http.HandlerFunc, opts ...sandbox.Clou
 		}
 		handler(w, r)
 	}, opts...)
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +427,7 @@ func TestSignalSendsTheSignalName(t *testing.T) {
 }
 
 func TestProcessCallsAreRefusedWhenTheDeploymentDoesNotServeThem(t *testing.T) {
-	features := strings.Replace(sliceFeaturesJSON, `"process.exec":{"served":true}`, `"process.exec":{"served":false}`, 1)
+	features := strings.Replace(sliceFeaturesJSON, `"process.start":{"served":true}`, `"process.start":{"served":false}`, 1)
 	api, log := newSandboxAPIWithFeatures(t, features, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v0/sandboxes/sbx1" {
 			writeJSON(w, http.StatusOK, sandboxJSON("sbx1", "running", "e1"))
@@ -463,13 +441,13 @@ func TestProcessCallsAreRefusedWhenTheDeploymentDoesNotServeThem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = handle.Command("true").Exec(context.Background())
+	_, err = handle.Command("true").Start(context.Background())
 
 	if !errors.Is(err, sandbox.ErrNotSupported) {
 		t.Fatalf("err = %v, want ErrNotSupported", err)
 	}
-	if slices.Contains(log.lines(), "POST /v0/sandboxes/sbx1/exec") {
-		t.Fatal("the exec was sent")
+	if slices.Contains(log.lines(), "POST /v0/sandboxes/sbx1/processes") {
+		t.Fatal("the start was sent")
 	}
 }
 
@@ -477,72 +455,6 @@ func hijackAndClose(w http.ResponseWriter, _ *http.Request) {
 	conn, _, err := w.(http.Hijacker).Hijack()
 	if err == nil {
 		_ = conn.Close()
-	}
-}
-
-func TestExecIsNotRetriedOnATransportError(t *testing.T) {
-	handle, log := processSandbox(t, hijackAndClose,
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Millisecond, MaxDelay: time.Second}))
-
-	_, err := handle.Command("true").Exec(context.Background())
-
-	if err == nil {
-		t.Fatal("Exec succeeded on a closed connection")
-	}
-	if got := len(processRequests(log)); got != 1 {
-		t.Fatalf("%d exec requests, want 1", got)
-	}
-}
-
-func TestExecIsRetriedOnceWithAFreshTokenAfterA401(t *testing.T) {
-	execAnswer := `{"exit_code":0,"stdout":"","stderr":"","incomplete":false,"_info":"i"}`
-	unauthenticated := func(w http.ResponseWriter) {
-		writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthenticated", ""))
-	}
-	newHandle := func(t *testing.T, answers ...func(w http.ResponseWriter)) (*sandbox.Sandbox, *requestLog) {
-		return processSandboxWithAuth(t, answerInOrder(t, answers...),
-			sandbox.TokenAuth(&sequenceTokens{values: []string{"old", "new"}}),
-			sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Millisecond, MaxDelay: time.Second}))
-	}
-
-	t.Run("a 401 then a success", func(t *testing.T) {
-		handle, log := newHandle(t, unauthenticated, jsonAnswer(http.StatusOK, execAnswer))
-
-		if _, err := handle.Command("true").Exec(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-
-		sent := processRequests(log)
-		if len(sent) != 2 || sent[0].header.Get("Authorization") != "Bearer old" || sent[1].header.Get("Authorization") != "Bearer new" {
-			t.Fatalf("requests = %v", log.lines())
-		}
-	})
-	t.Run("a second 401 is not retried", func(t *testing.T) {
-		handle, log := newHandle(t, unauthenticated, unauthenticated)
-
-		_, err := handle.Command("true").Exec(context.Background())
-
-		var apiErr *sandbox.Error
-		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("err = %v, want a 401", err)
-		}
-		if got := len(processRequests(log)); got != 2 {
-			t.Fatalf("%d exec requests, want 2", got)
-		}
-	})
-}
-
-func TestExecRefusesAnEmptyCommandName(t *testing.T) {
-	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
-	commands := map[string]*sandbox.Cmd{"an empty name": handle.Command(""), "a Cmd Command did not make": {}}
-	for name, cmd := range commands {
-		t.Run(name, func(t *testing.T) {
-			_, err := cmd.Exec(context.Background())
-
-			if err == nil || len(processRequests(log)) != 0 {
-				t.Fatalf("err = %v, requests = %v", err, log.lines())
-			}
-		})
 	}
 }
 
@@ -619,7 +531,7 @@ func TestWaitUpdatesTheHandleWithTheExitedState(t *testing.T) {
 		jsonAnswer(http.StatusOK, processJSON("p1", "exited", "b")),
 		outputPage(``, "5", `{"exit_code":3,"reason":"normal"}`),
 	))
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,7 +570,7 @@ func TestProcessStringNamesItsIDAndStatus(t *testing.T) {
 	}
 }
 
-func TestGetProcessAndListsReturnFreshHandles(t *testing.T) {
+func TestProcessAndProcessesPageReturnFreshHandles(t *testing.T) {
 	var gets atomic.Int32
 	handle, _ := processSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/processes") {
@@ -671,15 +583,15 @@ func TestGetProcessAndListsReturnFreshHandles(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, processJSON("p1", "running", "a"))
 	})
-	first, err := handle.GetProcess(context.Background(), "p1")
+	first, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := handle.GetProcess(context.Background(), "p1")
+	second, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := handle.ListProcessesPage(context.Background(), sandbox.ProcessListOptions{}, "")
+	page, err := handle.ProcessesPage(context.Background(), sandbox.ListProcessesOptions{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -705,7 +617,7 @@ func TestProcessReadersSeeOneWholeStateDuringRefreshes(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, processJSON("p1", "exited", "b"))
 	})
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -747,12 +659,110 @@ func TestProcessReadersSeeOneWholeStateDuringRefreshes(t *testing.T) {
 	}
 }
 
-func TestListProcessesPageReturnsItemsCursorAndTotal(t *testing.T) {
+const maxStreamSequenceFields = `"last_stream_sequence":"18446744073709551615","receipt_kind":"k1"`
+
+var processReadsOfP1 = map[string]func(t *testing.T, handle *sandbox.Sandbox) *sandbox.Process{
+	"start": func(t *testing.T, handle *sandbox.Sandbox) *sandbox.Process {
+		process, err := handle.Command("true").Start(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return process
+	},
+	"get": func(t *testing.T, handle *sandbox.Sandbox) *sandbox.Process {
+		process, err := handle.Process(context.Background(), "p1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return process
+	},
+	"list": func(t *testing.T, handle *sandbox.Sandbox) *sandbox.Process {
+		page, err := handle.ProcessesPage(context.Background(), sandbox.ListProcessesOptions{}, "")
+		if err != nil || len(page.Items) != 1 {
+			t.Fatalf("page = %+v, err = %v", page, err)
+		}
+		return page.Items[0]
+	},
+}
+
+func processSandboxAnsweringP1(t *testing.T, process string) *sandbox.Sandbox {
+	t.Helper()
+	handle, _ := processSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			writeJSON(w, http.StatusCreated, process)
+		case strings.HasSuffix(r.URL.Path, "/processes"):
+			writeJSON(w, http.StatusOK, `{"processes":[`+process+`],"total_count":1,"_info":"i"}`)
+		default:
+			writeJSON(w, http.StatusOK, process)
+		}
+	})
+	return handle
+}
+
+func TestEveryProcessReadCarriesTheLastStreamSequenceAndReceiptKind(t *testing.T) {
+	process := `{"id":"p1","status":"running","label":"build",` + maxStreamSequenceFields + `,"etag":"e1","_info":"A process."}`
+	for name, read := range processReadsOfP1 {
+		t.Run(name, func(t *testing.T) {
+			handle := processSandboxAnsweringP1(t, process)
+
+			info := read(t, handle).Info()
+
+			if info.LastStreamSequence != math.MaxUint64 || info.ReceiptKind != "k1" {
+				t.Fatalf("LastStreamSequence = %d, ReceiptKind = %q", info.LastStreamSequence, info.ReceiptKind)
+			}
+		})
+	}
+}
+
+func TestEveryProcessReadCarriesTheIDOfItsSandbox(t *testing.T) {
+	for name, read := range processReadsOfP1 {
+		t.Run(name, func(t *testing.T) {
+			handle := processSandboxAnsweringP1(t, processJSON("p1", "running", "e1"))
+
+			info := read(t, handle).Info()
+
+			if info.SandboxID != "sbx1" {
+				t.Fatalf("SandboxID = %q, want sbx1", info.SandboxID)
+			}
+		})
+	}
+}
+
+func TestRefreshOfAProcessKeepsTheIDOfItsSandbox(t *testing.T) {
+	handle := processSandboxAnsweringP1(t, processJSON("p1", "running", "e1"))
+	process, err := handle.Process(context.Background(), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := process.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := process.Info().SandboxID; got != "sbx1" {
+		t.Fatalf("SandboxID = %q, want sbx1", got)
+	}
+}
+
+func TestProcessWhoseLastStreamSequenceIsNotADecimalIsAnError(t *testing.T) {
+	handle, _ := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, `{"id":"p1","status":"running","label":"","last_stream_sequence":"x","_info":"A process."}`)
+	})
+
+	process, err := handle.Process(context.Background(), "p1")
+
+	if err == nil || process != nil {
+		t.Fatalf("process = %v, err = %v; want an error and no process", process, err)
+	}
+}
+
+func TestProcessesPageReturnsItemsCursorAndTotal(t *testing.T) {
 	handle, _ := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, `{"processes":[{"id":"p1","status":"running","label":"","last_stream_sequence":"0"}],"next_page_cursor":"c2","total_count":7,"_info":"i"}`)
 	})
 
-	page, err := handle.ListProcessesPage(context.Background(), sandbox.ProcessListOptions{}, "")
+	page, err := handle.ProcessesPage(context.Background(), sandbox.ListProcessesOptions{}, "")
 
 	if err != nil {
 		t.Fatal(err)
@@ -783,7 +793,7 @@ func TestProcessIsSafeForConcurrentUse(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, processJSON("p1", "exited", "a"))
 	})
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -816,46 +826,10 @@ func TestAnAnswerOverTheLimitIsAClearError(t *testing.T) {
 		writeJSON(w, http.StatusOK, `{"id":"p1","status":"running","label":"`+padding+`","last_stream_sequence":"0","_info":"i"}`)
 	})
 
-	_, err := handle.GetProcess(context.Background(), "p1")
+	_, err := handle.Process(context.Background(), "p1")
 
 	if err == nil || !strings.Contains(err.Error(), "exceeds the SDK's 1048576-byte limit") || strings.Contains(err.Error(), "decode") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestExecIsNotRetriedOn429(t *testing.T) {
-	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Retry-After", "0")
-		writeJSON(w, http.StatusTooManyRequests, errorEnvelope("resource_exhausted", "RATE_LIMITED"))
-	}, sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Millisecond, MaxDelay: time.Second}))
-
-	_, err := handle.Command("true").Exec(context.Background())
-
-	var apiErr *sandbox.Error
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("err = %v, want a 429", err)
-	}
-	if got := len(processRequests(log)); got != 1 {
-		t.Fatalf("%d exec requests, want 1", got)
-	}
-}
-
-func TestCmdRunsAgainUnchanged(t *testing.T) {
-	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, `{"exit_code":0,"stdout":"","stderr":"","incomplete":false,"_info":"i"}`)
-	})
-	cmd := handle.Command("env")
-	cmd.Env = map[string]string{"A": "1"}
-
-	for range 2 {
-		if _, err := cmd.Exec(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	sent := processRequests(log)
-	if len(sent) != 2 || !reflect.DeepEqual(decodeBody(t, sent[0].body), decodeBody(t, sent[1].body)) {
-		t.Fatalf("requests = %v", log.lines())
 	}
 }
 
@@ -894,13 +868,13 @@ func TestRefreshThatReadRunningDoesNotUndoTheExitOfAConcurrentWait(t *testing.T)
 
 func TestCommandCopiesItsArguments(t *testing.T) {
 	handle, log := processSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, `{"exit_code":0,"stdout":"","stderr":"","incomplete":false,"_info":"i"}`)
+		writeJSON(w, http.StatusCreated, processJSON("p1", "running", "pe1"))
 	})
 	args := []string{"-c", "x"}
 	cmd := handle.Command("sh", args...)
 	args[1] = "changed"
 
-	if _, err := cmd.Exec(context.Background()); err != nil {
+	if _, err := cmd.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -918,10 +892,10 @@ func TestCmdStartsAgainUnchanged(t *testing.T) {
 		writeJSON(w, http.StatusCreated, processJSON("p1", "running", "pe1"))
 	})
 	cmd := handle.Command("sh")
-	cmd.Env = map[string]string{"A": "1"}
+	cmd.Env = []string{"A=1"}
 
 	for range 2 {
-		if _, err := cmd.Start(context.Background(), sandbox.WithLabel("build")); err != nil {
+		if _, err := cmd.Start(context.Background(), sandbox.WithProcessLabel("build")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -944,13 +918,10 @@ func TestCmdOfANilSandboxSaysItHasNoSandbox(t *testing.T) {
 	var box *sandbox.Sandbox
 	cmd := box.Command("true")
 
-	_, errExec := cmd.Exec(context.Background())
 	_, errStart := cmd.Start(context.Background())
 
-	for name, err := range map[string]error{"Exec": errExec, "Start": errStart} {
-		if err == nil || !strings.Contains(err.Error(), "without a sandbox") {
-			t.Errorf("%s: err = %v, want one that says the Cmd is without a sandbox", name, err)
-		}
+	if errStart == nil || !strings.Contains(errStart.Error(), "without a sandbox") {
+		t.Errorf("Start: err = %v, want one that says the Cmd is without a sandbox", errStart)
 	}
 }
 
@@ -982,7 +953,7 @@ func TestReadOutputNeverWaitsThePollInterval(t *testing.T) {
 	process, _ := runningProcess(t, answerInOrder(t,
 		outputPage(`{"stream":"stdout","data":"YQ==","stream_sequence":"1"}`, "1", ""),
 		outputPage(``, "1", ""),
-	), sandbox.WithPollInterval(time.Hour))
+	), sandbox.WithClientPollInterval(time.Hour))
 	ctx, cancel := context.WithTimeout(context.Background(), fakeSafetyTimeout)
 	defer cancel()
 
@@ -1096,7 +1067,7 @@ func TestReadOutputOnADeploymentThatDoesNotServeItKeepsTheGivenPosition(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}

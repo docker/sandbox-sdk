@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"context"
-	"errors"
 	"io"
 	"iter"
 	"slices"
@@ -12,14 +11,13 @@ import (
 
 const followerFailedDials = 2
 
-// FollowOutput reads the output of the process after the chunk whose stream sequence is from (0 starts from the beginning) over the interact WebSocket until the process has exited; Read then returns io.EOF.
-// Without streams it reads every stream in the order received; with streams it keeps only those. The output of a process on a pseudo-terminal is the pty stream: a reader that does not keep it fails with ErrPTYOutput at its first chunk.
-// Otherwise Read returns the error that ended the follow: ErrNotSupported where the deployment does not serve process.interact, or its resume when from is above 0, ErrOutputLost, the *Error of a failure frame, the error of a dial that failed again after one retry, or the context's. Close ends the connection with a normal closure, and a later Read returns io.ErrClosedPipe. Close it unless it was read to the end: an abandoned reader keeps its connection open.
-// The reader reports no position: ReadOutput returns where the output it read ends.
+// FollowOutput streams output written after stream sequence from (0 for the beginning) until the process exits.
+// Without streams it returns all streams; with streams it keeps only those (failing with ErrPTYOutput on a PTY if pty is excluded).
+// Close the reader if not read to EOF.
 func (p *Process) FollowOutput(ctx context.Context, from uint64, streams ...OutputStream) io.ReadCloser {
 	ctx, cancel := context.WithCancelCause(ctx)
-	r := &processOutputReader{ctx: ctx, cancel: cancel, streams: streams}
-	r.next, r.stop = iter.Pull2(r.chunks(p, from))
+	r := &processOutputReader{cancel: cancel, streams: streams}
+	r.next, r.stop = iter.Pull2(r.chunks(ctx, p, from))
 	return r
 }
 
@@ -32,10 +30,10 @@ func (p *Process) follow(ctx context.Context, from uint64) (*Attachment, error) 
 }
 
 type processOutputReader struct {
-	ctx      context.Context
 	cancel   context.CancelCauseFunc
 	streams  []OutputStream
 	follower atomic.Pointer[Attachment]
+	closed   atomic.Bool
 
 	mu      sync.Mutex
 	next    func() (ProcessOutputChunk, error, bool)
@@ -44,9 +42,9 @@ type processOutputReader struct {
 	err     error
 }
 
-func (r *processOutputReader) chunks(p *Process, from uint64) iter.Seq2[ProcessOutputChunk, error] {
+func (r *processOutputReader) chunks(ctx context.Context, p *Process, from uint64) iter.Seq2[ProcessOutputChunk, error] {
 	return func(yield func(ProcessOutputChunk, error) bool) {
-		follower, err := p.follow(r.ctx, from)
+		follower, err := p.follow(ctx, from)
 		if err != nil {
 			yield(ProcessOutputChunk{}, err)
 			return
@@ -86,7 +84,7 @@ func (r *processOutputReader) nextData() ([]byte, error) {
 	switch {
 	case !more:
 		return nil, io.EOF
-	case err != nil && errors.Is(context.Cause(r.ctx), io.ErrClosedPipe):
+	case err != nil && r.closed.Load():
 		return nil, io.ErrClosedPipe
 	case err != nil:
 		return nil, err
@@ -112,6 +110,7 @@ func (r *processOutputReader) Close() error {
 	if follower := r.follower.Load(); follower != nil {
 		_ = follower.Close()
 	}
+	r.closed.Store(true)
 	r.cancel(io.ErrClosedPipe)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -120,26 +119,23 @@ func (r *processOutputReader) Close() error {
 	return nil
 }
 
-// Output reads the output of the attachment, every stream in the order received, and returns io.EOF after the exit; otherwise Read returns the error that ended the attachment, io.ErrClosedPipe after Close.
-// The output of an attachment is read once, through one of OutputChunked, Output, Stdout, Stderr or Streams: the first call fixes the form, and the reader or iteration of any later call fails with ErrOutputTaken, whatever was read.
-// A reader holds no stream sequence: a caller that resumes uses OutputChunked and ResumeFrom.
+// Output returns a reader over all output streams in order; calling a second output method fails with ErrOutputTaken.
 func (a *Attachment) Output() io.Reader {
 	return &attachmentReader{attachment: a, err: a.output.take(outputMerged)}
 }
 
-// Stdout reads only the stdout stream of the attachment and discards stderr; to read both, use Streams. Calling it fixes the form of the output (see Output).
-// On a pseudo-terminal, Read fails with ErrPTYOutput at the first pty chunk.
+// Stdout returns a reader for stdout only (discards stderr; fails with ErrPTYOutput on a PTY).
 func (a *Attachment) Stdout() io.Reader {
 	return a.streamReader(OutputStreamStdout, a.output.take(outputStdout))
 }
 
-// Stderr reads only the stderr stream of the attachment and discards stdout; to read both, use Streams. It follows the rules of Stdout.
+// Stderr returns a reader for stderr only (discards stdout; fails with ErrPTYOutput on a PTY).
 func (a *Attachment) Stderr() io.Reader {
 	return a.streamReader(OutputStreamStderr, a.output.take(outputStderr))
 }
 
-// Streams returns a reader of the stdout stream and one of the stderr stream, for a caller that wants both. Read them concurrently: each holds at most one chunk, and an unread one holds the other stream back.
-// Calling it fixes the form of the output (see Output). On a pseudo-terminal, both fail with ErrPTYOutput at the first pty chunk.
+// Streams returns separate stdout and stderr readers; read them concurrently to avoid blocking.
+// Fails with ErrPTYOutput on a PTY.
 func (a *Attachment) Streams() (stdout, stderr io.Reader) {
 	taken := a.output.take(outputStreams)
 	return a.streamReader(OutputStreamStdout, taken), a.streamReader(OutputStreamStderr, taken)

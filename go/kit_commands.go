@@ -7,23 +7,21 @@ import (
 	"strings"
 )
 
-// KitCommands builds the commands the kits of a sandbox declare in KitCompositionCommands, each a *Cmd with its user and working directory.
-// A command the kits do not declare is still a *Cmd: every method that runs it returns an error matching ErrNotDeclared before sending anything.
+// KitCommands builds *Cmd values for the commands declared by a sandbox's kits.
+// Undeclared commands still return a *Cmd that fails with ErrNotDeclared when executed.
 type KitCommands struct {
-	// Session builds the agent-sessions verbs.
-	Session Sessions
-	// InteractiveSession builds the agent-interactive-sessions verbs.
+	Session            Sessions
 	InteractiveSession InteractiveSessions
 
 	commands declaredCommands
 }
 
-// Sessions builds the agent-sessions verbs of KitCommands; they run with or without a pseudo-terminal.
+// Sessions builds agent-sessions commands.
 type Sessions struct {
 	commands declaredCommands
 }
 
-// InteractiveSessions builds the agent-interactive-sessions verbs of KitCommands; every one but List needs a pseudo-terminal.
+// InteractiveSessions builds agent-interactive-sessions commands (all except List require a PTY).
 type InteractiveSessions struct {
 	commands declaredCommands
 }
@@ -39,10 +37,8 @@ type placeholderValue struct {
 	value       string
 }
 
-// KitCommands resolves the kits installed in the sandbox, as Kits.Resolve does, and returns the commands they declare; it works on any handle.
-// On a handle returned by Create or BeginCreate, each kit of the create is resolved pinned to the digest the sandbox reports for it in Info().Kits, refreshed once when it reports none, with the arguments of the create; a reported kit naming the same registry wins, and one naming another Docker Hub host only when it is the only one. A sandbox created without kits resolves the deployment's default workload, whose digest must be the workload digest the sandbox reports.
-// On any other handle, such as one from Get or a list, each kit of Info().Kits is resolved in the reported order, pinned to its reported digest with its reported arguments, without reading the sandbox again; a sandbox whose service did not record the arguments of its kits reports none, and the commands are then those of the kits' defaults.
-// Commands it cannot tie to the installed revision, such as when the sandbox reports no kit or a kit without a digest, or the resolve reports another digest, are an error matching ErrConflict, and no command is returned; KitCommandsFrom then takes the Commands of a composition from Kits.Resolve instead.
+// KitCommands resolves the sandbox's installed kits and returns their declared commands.
+// Returns ErrConflict if the installed revision cannot be verified; use Kits.Resolve with KitCommandsFrom as a fallback.
 func (s *Sandbox) KitCommands(ctx context.Context) (*KitCommands, error) {
 	if s.createdFrom == nil {
 		return s.reportedKitCommands(ctx)
@@ -104,38 +100,38 @@ func (s *Sandbox) notTiedToInstalled(reason error) error {
 	return fmt.Errorf("sandbox: Sandbox.KitCommands: %v, so its commands cannot be tied to the revision installed in sandbox %s: resolve the kits with Kits.Resolve and pass the composition's Commands to KitCommandsFrom: %w", reason, s.id, ErrConflict)
 }
 
-// KitCommandsFrom returns the commands declared in commands, the Commands of a composition from Kits.Resolve, to run in the sandbox.
+// KitCommandsFrom builds KitCommands from commands returned by Kits.Resolve.
 func (s *Sandbox) KitCommandsFrom(commands KitCompositionCommands) *KitCommands {
 	declared := declaredCommands{sandbox: s, declared: cloneCommands(commands)}
 	return &KitCommands{Session: Sessions{declared}, InteractiveSession: InteractiveSessions{declared}, commands: declared}
 }
 
-// Entrypoint is the declared Entrypoint, the image entrypoint followed by its cmd; it runs with or without a pseudo-terminal.
+// Entrypoint returns the declared entrypoint command.
 func (k *KitCommands) Entrypoint() *Cmd {
 	return k.commands.command("commands.entrypoint", k.commands.declared.Entrypoint, false)
 }
 
-// Interactive is the declared Interactive, the command of a terminal session; it needs a pseudo-terminal.
+// Interactive returns the declared interactive command (requires a PTY).
 func (k *KitCommands) Interactive() *Cmd {
 	return k.commands.command("commands.interactive", k.commands.declared.Interactive, true)
 }
 
-// Prompt runs one prompt, which replaces {{.Prompt}}.
+// Prompt returns the command for a single prompt.
 func (s Sessions) Prompt(prompt string) *Cmd {
 	return s.commands.substituted("commands.sessions.prompt", s.verbs().Prompt, false, placeholderValue{"{{.Prompt}}", "prompt", prompt})
 }
 
-// Resume resumes the session sessionID, which replaces {{.SessionID}}.
+// Resume returns the command to resume sessionID.
 func (s Sessions) Resume(sessionID string) *Cmd {
 	return s.commands.substituted("commands.sessions.resume", s.verbs().Resume, false, placeholderValue{"{{.SessionID}}", "session id", sessionID})
 }
 
-// Continue continues the latest session.
+// Continue returns the command to continue the latest session.
 func (s Sessions) Continue() *Cmd {
 	return s.commands.command("commands.sessions.continue", s.verbs().Continue, false)
 }
 
-// List runs the list command without a pseudo-terminal and returns the session ids it prints, one per line, in its order.
+// List runs the list command and returns session IDs in kit order.
 func (s Sessions) List(ctx context.Context) ([]string, error) {
 	return s.commands.list(ctx, "commands.sessions.list", s.verbs().List)
 }
@@ -147,32 +143,32 @@ func (s Sessions) verbs() KitCompositionSessions {
 	return *s.commands.declared.Sessions
 }
 
-// Prompt opens a session with a prompt, which replaces {{.Prompt}}.
+// Prompt returns the interactive command for a prompt (requires a PTY).
 func (s InteractiveSessions) Prompt(prompt string) *Cmd {
 	return s.commands.substituted("commands.interactive_sessions.prompt", s.verbs().Prompt, true, placeholderValue{"{{.Prompt}}", "prompt", prompt})
 }
 
-// Resume resumes the session sessionID, which replaces {{.SessionID}}.
+// Resume returns the interactive command to resume sessionID (requires a PTY).
 func (s InteractiveSessions) Resume(sessionID string) *Cmd {
 	return s.commands.substituted("commands.interactive_sessions.resume", s.verbs().Resume, true, placeholderValue{"{{.SessionID}}", "session id", sessionID})
 }
 
-// Continue continues the latest session.
+// Continue returns the interactive command to continue the latest session (requires a PTY).
 func (s InteractiveSessions) Continue() *Cmd {
 	return s.commands.command("commands.interactive_sessions.continue", s.verbs().Continue, true)
 }
 
-// New opens a new session.
+// New returns the command to start a new interactive session (requires a PTY).
 func (s InteractiveSessions) New() *Cmd {
 	return s.commands.command("commands.interactive_sessions.new_session", s.verbs().NewSession, true)
 }
 
-// Picker opens the session picker.
+// Picker returns the command to open the interactive session picker (requires a PTY).
 func (s InteractiveSessions) Picker() *Cmd {
 	return s.commands.command("commands.interactive_sessions.session_picker", s.verbs().SessionPicker, true)
 }
 
-// List runs the list command without a pseudo-terminal and returns the session ids it prints, one per line, in its order.
+// List runs the list command and returns session IDs in kit order.
 func (s InteractiveSessions) List(ctx context.Context) ([]string, error) {
 	return s.commands.list(ctx, "commands.interactive_sessions.list", s.verbs().List)
 }
@@ -185,7 +181,7 @@ func (s InteractiveSessions) verbs() KitCompositionInteractiveSessions {
 }
 
 func (c declaredCommands) command(field string, argv []string, needsTerminal bool) *Cmd {
-	cmd := &Cmd{User: c.declared.User, WorkingDir: c.declared.WorkingDir, sandbox: c.sandbox, args: argv, needsTerminal: needsTerminal}
+	cmd := &Cmd{Args: argv, Dir: c.declared.WorkingDir, User: c.declared.User, sandbox: c.sandbox, needsTerminal: needsTerminal}
 	if len(argv) == 0 {
 		cmd.err = fmt.Errorf("%s: %w", field, ErrNotDeclared)
 	}
@@ -202,7 +198,7 @@ func (c declaredCommands) substituted(field string, argv []string, needsTerminal
 		cmd.err = fmt.Errorf("%s: %w", field, err)
 		return cmd
 	}
-	cmd.args = args
+	cmd.Args = args
 	return cmd
 }
 
@@ -247,10 +243,10 @@ func checkPlaceholderValue(before []string, arg string, value placeholderValue) 
 }
 
 func errNeedsTerminal(method string) error {
-	return fmt.Errorf("sandbox: %s: the command needs a pseudo-terminal: set Console and call Start or Run, or pass WithPTY to Start, Run, Output or CombinedOutput: %w", method, ErrNoPTY)
+	return fmt.Errorf("sandbox: %s: the command needs a pseudo-terminal: pass WithProcessConsole to Start or Run (or set Console), or pass WithProcessPTY to Start, Run, Output or CombinedOutput: %w", method, ErrNoPTY)
 }
 
-func (c *Cmd) checkTerminal(method string, opts []StartOption) error {
+func (c *Cmd) checkTerminal(method string, opts []ProcessOption) error {
 	if err := c.check(method); err != nil {
 		return err
 	}
@@ -260,7 +256,7 @@ func (c *Cmd) checkTerminal(method string, opts []StartOption) error {
 	return nil
 }
 
-func startsOnPTY(opts []StartOption) bool {
+func startsOnPTY(opts []ProcessOption) bool {
 	var process startOptions
 	for _, opt := range opts {
 		opt.applyStart(&process)

@@ -5,27 +5,28 @@ import (
 	"time"
 )
 
-// RetryPolicy bounds the SDK's own retries; see the Retries rules of the README.
+// RetryPolicy bounds automatic retries.
 type RetryPolicy struct {
-	// MaxAttempts is the total number of attempts of a call, the first included; at least 1.
+	// MaxAttempts is the total number of attempts, including the first (1 disables retries).
 	MaxAttempts int
-	// Delay is the wait before a retry when the answer gives none.
+	// Delay is the wait before a retry when the response provides no Retry-After.
 	Delay time.Duration
-	// MaxDelay is the longest wait the SDK accepts, Retry-After included; a longer one ends the call with the last answer.
+	// MaxDelay caps retry waits, including Retry-After; a longer wait stops retrying.
 	MaxDelay time.Duration
 }
 
-// DefaultRetryPolicy is the policy of a client without WithRetryPolicy: 4 attempts, 1 second, at most 30 seconds.
+// DefaultRetryPolicy returns 4 attempts, 1s delay, and 30s max delay.
 func DefaultRetryPolicy() RetryPolicy {
 	return RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 30 * time.Second}
 }
 
-// WithRetryPolicy replaces the default retry policy; MaxAttempts 1 disables retries.
-func WithRetryPolicy(policy RetryPolicy) Option { return func(o *options) { o.retry = policy } }
+func WithClientRetryPolicy(policy RetryPolicy) ClientOption {
+	return func(o *options) { o.retry = policy }
+}
 
 func (p RetryPolicy) validate() error {
 	if p.MaxAttempts < 1 || p.Delay < 0 || p.MaxDelay < 0 {
-		return errors.New("sandbox: WithRetryPolicy needs MaxAttempts of at least 1 and non-negative durations")
+		return errors.New("sandbox: WithClientRetryPolicy needs MaxAttempts of at least 1 and non-negative durations")
 	}
 	return nil
 }

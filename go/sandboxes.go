@@ -18,10 +18,8 @@ import (
 	"github.com/docker/sandbox-sdk/go/internal/wire"
 )
 
-// SandboxStatus is the lifecycle status of a sandbox; values the SDK does not know are kept as received.
 type SandboxStatus string
 
-// The statuses the API documents.
 const (
 	SandboxStatusCreating    SandboxStatus = "creating"
 	SandboxStatusStarting    SandboxStatus = "starting"
@@ -34,35 +32,28 @@ const (
 	SandboxStatusUnspecified SandboxStatus = "unspecified"
 )
 
-// KitKind is the kind of a kit; values the SDK does not know are kept as received.
 type KitKind string
 
-// The kinds the API documents.
 const (
 	KitKindWorkload KitKind = "workload"
 	KitKindMixin    KitKind = "mixin"
 )
 
-// SandboxCredentialBindingOutcome is how a credential a kit declares was answered; values the SDK does not know are kept as received.
 type SandboxCredentialBindingOutcome string
 
-// The credential binding outcomes the API documents.
 const (
 	SandboxCredentialBindingOutcomeBound   SandboxCredentialBindingOutcome = "bound"
 	SandboxCredentialBindingOutcomeSkipped SandboxCredentialBindingOutcome = "skipped"
 )
 
-// SandboxVolumeBindingOutcome is how a volume path a kit declares was answered; values the SDK does not know are kept as received.
 type SandboxVolumeBindingOutcome string
 
-// The volume binding outcomes the API documents.
 const (
 	SandboxVolumeBindingOutcomeBound     SandboxVolumeBindingOutcome = "bound"
 	SandboxVolumeBindingOutcomeEphemeral SandboxVolumeBindingOutcome = "ephemeral"
 	SandboxVolumeBindingOutcomeRetained  SandboxVolumeBindingOutcome = "retained"
 )
 
-// SandboxCredentialBinding is the outcome of one credential service the kits of a sandbox declare; SecretID is set only when it is bound.
 type SandboxCredentialBinding struct {
 	Service    string
 	SecretID   string
@@ -70,7 +61,6 @@ type SandboxCredentialBinding struct {
 	DeclaredBy string
 }
 
-// SandboxVolumeBinding is the outcome of one volume path the kits of a sandbox declare; VolumeID is set only when it is bound.
 type SandboxVolumeBinding struct {
 	Path       string
 	VolumeID   string
@@ -78,13 +68,11 @@ type SandboxVolumeBinding struct {
 	DeclaredBy string
 }
 
-// SandboxBindings is how the credentials and volumes the kits of a sandbox declare were answered, as a read reports them; empty when it reports none.
 type SandboxBindings struct {
 	Credentials []SandboxCredentialBinding
 	Volumes     []SandboxVolumeBinding
 }
 
-// SandboxKit is a kit a sandbox applied.
 type SandboxKit struct {
 	Ref    string
 	Digest string
@@ -93,8 +81,26 @@ type SandboxKit struct {
 	Args   map[string]string
 }
 
-// SandboxInfo is the state of a sandbox when it was read; ETag is its revision without quotes.
-// A handle from a list leaves Environment, Labels and Failure empty; Refresh reads the full resource.
+// SandboxPort is a port of a sandbox.
+// Protocol is the lowercase protocol name, for example tcp, udp, tcp4, tcp6, udp4 or udp6.
+type SandboxPort struct {
+	Number   int
+	Protocol PortProtocol
+	URL      string
+}
+
+// SandboxEndpoint is the endpoint of a sandbox as the API reports it.
+// Protocol is the lowercase endpoint protocol, for example http.
+type SandboxEndpoint struct {
+	URI        string
+	Protocol   string
+	APIVersion string
+	SandboxID  string
+	Audience   string
+}
+
+// SandboxInfo is a snapshot of a sandbox.
+// Handles returned by List/ListPage omit Environment, Labels, Ports, Endpoint, and Failure until Refresh; Partial reports that.
 type SandboxInfo struct {
 	ID          string
 	DisplayName string
@@ -108,6 +114,11 @@ type SandboxInfo struct {
 	Labels      map[string]string
 	OnTimeout   OnTimeout
 	Failure     *Failure
+	Ports       []SandboxPort
+	// Endpoint is nil when the API reports none.
+	Endpoint *SandboxEndpoint
+	// Partial is true for a snapshot that came from a list and has not been refreshed since.
+	Partial bool
 }
 
 func sandboxInfo(s wire.Sandbox) SandboxInfo {
@@ -125,6 +136,15 @@ func sandboxInfo(s wire.Sandbox) SandboxInfo {
 	}
 	for _, kit := range valueOf(s.Kits) {
 		info.Kits = append(info.Kits, SandboxKit{Ref: kit.Ref, Digest: valueOf(kit.Digest), Kind: KitKind(kit.Kind), Name: valueOf(kit.Name), Args: maps.Clone(valueOf(kit.Args))})
+	}
+	for _, port := range valueOf(s.Ports) {
+		info.Ports = append(info.Ports, SandboxPort{Number: int(port.SandboxPort), Protocol: PortProtocol(valueOf(port.Protocol)), URL: valueOf(port.Url)})
+	}
+	if s.Endpoint != nil {
+		info.Endpoint = &SandboxEndpoint{
+			URI: s.Endpoint.Uri, Protocol: s.Endpoint.Protocol, APIVersion: s.Endpoint.ApiVersion,
+			SandboxID: s.Endpoint.SandboxId, Audience: valueOf(s.Endpoint.Audience),
+		}
 	}
 	if s.Failure != nil {
 		info.Failure = &Failure{Reason: s.Failure.Reason, Message: s.Failure.Message}
@@ -152,6 +172,10 @@ func (i SandboxInfo) clone() SandboxInfo {
 	i.Bindings.Volumes = slices.Clone(i.Bindings.Volumes)
 	i.Environment = maps.Clone(i.Environment)
 	i.Labels = maps.Clone(i.Labels)
+	i.Ports = slices.Clone(i.Ports)
+	if i.Endpoint != nil {
+		i.Endpoint = new(*i.Endpoint)
+	}
 	if i.Failure != nil {
 		failure := *i.Failure
 		i.Failure = &failure
@@ -159,7 +183,7 @@ func (i SandboxInfo) clone() SandboxInfo {
 	return i
 }
 
-// Sandbox is a live handle to a sandbox: it holds the state last read and replaces it when a call on it succeeds; it is safe for concurrent use.
+// Sandbox is a handle to a sandbox; safe for concurrent use.
 type Sandbox struct {
 	client *SandboxesClient
 	id     string
@@ -168,19 +192,14 @@ type Sandbox struct {
 	createdFrom *SandboxSpec
 }
 
-// ID is the id of the sandbox.
 func (s *Sandbox) ID() string { return s.id }
 
-// DisplayName is the display name of the sandbox as last read.
 func (s *Sandbox) DisplayName() string { return s.state.current().DisplayName }
 
-// Status is the status of the sandbox as last read.
 func (s *Sandbox) Status() SandboxStatus { return s.state.current().Status }
 
-// Info is a copy of the state last read.
 func (s *Sandbox) Info() SandboxInfo { return s.state.current().clone() }
 
-// String is the id, display name and status of the sandbox as last read, such as `sbx1 "demo" (running)`; empty for a zero Sandbox.
 func (s *Sandbox) String() string {
 	info, ok := s.state.load()
 	if !ok {
@@ -209,10 +228,10 @@ type callOptions struct {
 	idempotencyKey string
 }
 
-// CallOption adjusts one call of a method that takes options.
+// CallOption is not tied to one family: it is accepted by the calls whose signature takes ...CallOption, and by every call that takes a CreateOption or a ProcessOption.
 type CallOption func(*callOptions)
 
-// WithIdempotencyKey supplies the Idempotency-Key of the call instead of a generated one.
+// WithIdempotencyKey supplies the Idempotency-Key header instead of generating one.
 func WithIdempotencyKey(key string) CallOption {
 	return func(o *callOptions) { o.idempotencyKey = key }
 }
@@ -237,7 +256,6 @@ func resolve(opts []CallOption) (callOptions, error) {
 	return o, nil
 }
 
-// SandboxesClient works on the sandboxes of the account.
 type SandboxesClient struct {
 	tr                *transport
 	features          *FeaturesClient
@@ -289,7 +307,7 @@ func (c *SandboxesClient) read(ctx context.Context, id string) (SandboxInfo, err
 	return decodeSandboxInfo(resp)
 }
 
-// Get reads GET /v0/sandboxes/{id} into a new handle.
+// Get fetches a sandbox by id.
 func (c *SandboxesClient) Get(ctx context.Context, id string) (*Sandbox, error) {
 	info, err := c.read(ctx, id)
 	if err != nil {
@@ -298,15 +316,13 @@ func (c *SandboxesClient) Get(ctx context.Context, id string) (*Sandbox, error) 
 	return c.handle(info), nil
 }
 
-// GetByDisplayName lists the sandboxes filtered on display_name, keeps those whose display name is exactly displayName,
-// and reads the one it finds as Get does.
-// No match is an error that matches ErrNotFound; several are an error that matches ErrDisplayNameNotUnique and names their ids.
+// GetByDisplayName returns the single sandbox matching displayName, or ErrNotFound / ErrDisplayNameNotUnique.
 func (c *SandboxesClient) GetByDisplayName(ctx context.Context, displayName string) (*Sandbox, error) {
 	if displayName == "" {
 		return nil, errors.New("sandbox: GetByDisplayName needs a display name")
 	}
 	var ids []string
-	for found, err := range c.List(ctx, SandboxListOptions{DisplayName: displayName}) {
+	for found, err := range c.List(ctx, ListSandboxesOptions{DisplayName: displayName}) {
 		if err != nil {
 			return nil, err
 		}
@@ -324,7 +340,7 @@ func (c *SandboxesClient) GetByDisplayName(ctx context.Context, displayName stri
 	}
 }
 
-// CreateOption is what Create and BeginCreate take: WithDisplayName, a SpecOption such as WithKit, a SandboxSpec, or a CallOption such as WithIdempotencyKey.
+// CreateOption is accepted by Sandboxes.Create, Sandboxes.BeginCreate and the package-level CreateSandbox; a SpecOption, a SandboxSpec and a CallOption are also CreateOptions.
 type CreateOption interface{ applyCreate(*createOptions) }
 
 type createOptions struct {
@@ -341,8 +357,8 @@ func (o SpecOption) applyCreate(c *createOptions)   { c.specOptions = append(c.s
 func (s SandboxSpec) applyCreate(c *createOptions)  { c.specs = append(c.specs, s) }
 func (o CallOption) applyCreate(c *createOptions)   { c.calls = append(c.calls, o) }
 
-// WithDisplayName sets the display name of the created sandbox; an empty name sends none.
-func WithDisplayName(displayName string) CreateOption {
+// WithCreateDisplayName sets the display name of the created sandbox; an empty name sends none.
+func WithCreateDisplayName(displayName string) CreateOption {
 	return createOption(func(c *createOptions) { c.displayName = displayName })
 }
 
@@ -365,9 +381,8 @@ func (c createOptions) spec() (SandboxSpec, error) {
 	return spec, nil
 }
 
-// Create creates a sandbox and waits until its creation is done, or until the context ends.
-// Options given beside a SandboxSpec apply on top of it and leave it unchanged.
-// When the create fails after the API accepted it, the SDK deletes the sandbox, best effort, and returns the original error.
+// Create creates a sandbox and waits until it is ready.
+// On failure after acceptance, the sandbox is deleted best-effort.
 func (c *SandboxesClient) Create(ctx context.Context, opts ...CreateOption) (*Sandbox, error) {
 	op, err := c.BeginCreate(ctx, opts...)
 	if err != nil {
@@ -383,7 +398,8 @@ func (c *SandboxesClient) Create(ctx context.Context, opts ...CreateOption) (*Sa
 	return created, nil
 }
 
-// BeginCreate sends the create of Create and returns at once with the operation to wait for; the sandbox is deleted, best effort, when the operation ends in failure.
+// BeginCreate starts creating a sandbox and returns an Operation to wait on.
+// If the operation fails, the sandbox is deleted best-effort.
 func (c *SandboxesClient) BeginCreate(ctx context.Context, opts ...CreateOption) (*Operation[*Sandbox], error) {
 	var create createOptions
 	for _, opt := range opts {
@@ -483,10 +499,8 @@ func awaitAccepted[T any](c *SandboxesClient, resp *response, kind, id string, r
 	return op, nil
 }
 
-// SandboxOrder is an ordering of a sandbox list.
 type SandboxOrder string
 
-// The orderings of a sandbox list.
 const (
 	SandboxOrderCreatedAtAsc  SandboxOrder = "created_at asc"
 	SandboxOrderCreatedAtDesc SandboxOrder = "created_at desc"
@@ -494,17 +508,15 @@ const (
 	SandboxOrderIDDesc        SandboxOrder = "id desc"
 )
 
-// SandboxListOptions filters, orders and sizes the pages of a sandbox list; the zero value lists everything.
-type SandboxListOptions struct {
+type ListSandboxesOptions struct {
 	Status      SandboxStatus
 	DisplayName string
 	KitName     string
 	OrderBy     SandboxOrder
-	// Limit is the number of items per page; zero leaves it to the deployment.
-	Limit int
+	Limit       int
 }
 
-func (o SandboxListOptions) query(pageCursor string) (url.Values, error) {
+func (o ListSandboxesOptions) query(pageCursor string) (url.Values, error) {
 	for _, value := range []string{o.DisplayName, o.KitName, string(o.Status)} {
 		if strings.Contains(value, ",") {
 			return nil, fmt.Errorf("sandbox: filter value %q contains a comma", value)
@@ -536,8 +548,9 @@ func (o SandboxListOptions) query(pageCursor string) (url.Values, error) {
 	return query, nil
 }
 
-// ListPage reads one page of GET /v0/sandboxes; an empty cursor reads the first. Each handle holds a partial state until Refresh.
-func (c *SandboxesClient) ListPage(ctx context.Context, opts SandboxListOptions, pageCursor string) (Page[*Sandbox], error) {
+// ListPage returns one page of sandboxes (empty pageCursor starts at the first page).
+// Returned handles hold partial state until Refresh.
+func (c *SandboxesClient) ListPage(ctx context.Context, opts ListSandboxesOptions, pageCursor string) (Page[*Sandbox], error) {
 	if err := c.features.require(ctx, "sandbox.list"); err != nil {
 		return Page[*Sandbox]{}, err
 	}
@@ -555,7 +568,9 @@ func (c *SandboxesClient) ListPage(ctx context.Context, opts SandboxListOptions,
 	}
 	page := Page[*Sandbox]{NextPageCursor: valueOf(list.NextPageCursor), TotalCount: list.TotalCount}
 	for _, summary := range list.Sandboxes {
-		page.Items = append(page.Items, c.handle(sandboxInfo(summaryAsSandbox(summary))))
+		info := sandboxInfo(summaryAsSandbox(summary))
+		info.Partial = true
+		page.Items = append(page.Items, c.handle(info))
 	}
 	return page, nil
 }
@@ -564,8 +579,8 @@ func summaryAsSandbox(s wire.SandboxSummary) wire.Sandbox {
 	return wire.Sandbox{Id: s.Id, Status: s.Status, Etag: s.Etag, CreatedAt: s.CreatedAt, DisplayName: s.DisplayName, ImageRef: s.ImageRef, Kits: s.Kits, Bindings: s.Bindings, OnTimeout: s.OnTimeout}
 }
 
-// List iterates over the sandboxes, fetching a page only when the loop asks for more items; an error ends the iteration.
-func (c *SandboxesClient) List(ctx context.Context, opts SandboxListOptions) iter.Seq2[*Sandbox, error] {
+// List lazily iterates over matching sandboxes.
+func (c *SandboxesClient) List(ctx context.Context, opts ListSandboxesOptions) iter.Seq2[*Sandbox, error] {
 	return pages(ctx, func(ctx context.Context, pageCursor string) (Page[*Sandbox], error) {
 		return c.ListPage(ctx, opts, pageCursor)
 	})
@@ -596,7 +611,7 @@ func (s *Sandbox) action(ctx context.Context, name string, req request) (*respon
 	return s.client.tr.do(ctx, req)
 }
 
-// Refresh reads the sandbox again and replaces the state of the handle.
+// Refresh reloads the sandbox state from the API.
 func (s *Sandbox) Refresh(ctx context.Context) error {
 	ticket := s.state.ticket()
 	info, err := s.client.read(ctx, s.id)
@@ -614,12 +629,11 @@ func (s *Sandbox) refreshed(ctx context.Context) (*Sandbox, error) {
 	return s, nil
 }
 
-// SandboxPatch is a JSON Merge Patch of a sandbox; an empty field is left unchanged.
 type SandboxPatch struct {
 	DisplayName string
 }
 
-// Update patches the sandbox and stores the answer in the handle; under WithConcurrencyChecks it sends If-Match with the handle's ETag, a stale ETag is an error that matches ErrFailedPrecondition, and a handle without an ETag is refused before any request.
+// Update patches the sandbox; empty fields are unchanged.
 func (s *Sandbox) Update(ctx context.Context, patch SandboxPatch, opts ...CallOption) error {
 	ifMatch, err := s.precondition()
 	if err != nil {
@@ -647,7 +661,7 @@ func (s *Sandbox) Update(ctx context.Context, patch SandboxPatch, opts ...CallOp
 	return s.storeAnswer(resp)
 }
 
-// Start starts the sandbox and waits until it is done, or until the context ends; under WithConcurrencyChecks it is conditional on the handle's ETag, as Update is.
+// Start starts the sandbox and waits until it is running.
 func (s *Sandbox) Start(ctx context.Context, opts ...CallOption) error {
 	op, err := s.BeginStart(ctx, opts...)
 	if err != nil {
@@ -657,12 +671,12 @@ func (s *Sandbox) Start(ctx context.Context, opts ...CallOption) error {
 	return err
 }
 
-// BeginStart sends the start and returns at once with the operation to wait for; its Wait updates the handle and returns it.
+// BeginStart starts the sandbox asynchronously.
 func (s *Sandbox) BeginStart(ctx context.Context, opts ...CallOption) (*Operation[*Sandbox], error) {
 	return s.transition(ctx, "sandbox.start", operationKindStart, "/start", opts)
 }
 
-// Stop stops the sandbox and waits until it is done, or until the context ends; under WithConcurrencyChecks it is conditional on the handle's ETag, as Update is.
+// Stop stops the sandbox and waits until it is stopped.
 func (s *Sandbox) Stop(ctx context.Context, opts ...CallOption) error {
 	op, err := s.BeginStop(ctx, opts...)
 	if err != nil {
@@ -672,7 +686,7 @@ func (s *Sandbox) Stop(ctx context.Context, opts ...CallOption) error {
 	return err
 }
 
-// BeginStop sends the stop and returns at once with the operation to wait for; its Wait updates the handle and returns it.
+// BeginStop stops the sandbox asynchronously.
 func (s *Sandbox) BeginStop(ctx context.Context, opts ...CallOption) (*Operation[*Sandbox], error) {
 	return s.transition(ctx, "sandbox.stop", operationKindStop, "/stop", opts)
 }
@@ -701,8 +715,7 @@ func (s *Sandbox) transition(ctx context.Context, feature, kind, suffix string, 
 	return awaitAccepted(s.client, resp, kind, s.id, s.refreshed)
 }
 
-// Delete deletes the sandbox, even when it is running, and waits until it is done, or until the context ends; a sandbox that is already gone is success.
-// Under WithConcurrencyChecks it is conditional on the handle's ETag, as Update is.
+// Delete force-deletes the sandbox and waits until completion; an already-deleted sandbox succeeds.
 func (s *Sandbox) Delete(ctx context.Context, opts ...CallOption) error {
 	op, err := s.BeginDelete(ctx, opts...)
 	if err != nil {
@@ -712,7 +725,7 @@ func (s *Sandbox) Delete(ctx context.Context, opts ...CallOption) error {
 	return err
 }
 
-// BeginDelete sends the delete and returns at once with the operation to wait for; it never reads the features.
+// BeginDelete force-deletes the sandbox asynchronously.
 func (s *Sandbox) BeginDelete(ctx context.Context, opts ...CallOption) (*Operation[struct{}], error) {
 	call, err := resolve(opts)
 	if err != nil {
@@ -739,7 +752,7 @@ func (c *SandboxesClient) beginDelete(ctx context.Context, id, idempotencyKey, i
 	return awaitAccepted(c, resp, operationKindDelete, id, returning(struct{}{}))
 }
 
-// Delete deletes the sandbox with the id as Sandbox.Delete does, without a handle and without If-Match, even under WithConcurrencyChecks.
+// Delete force-deletes a sandbox by id without If-Match; an already-deleted sandbox succeeds.
 func (c *SandboxesClient) Delete(ctx context.Context, id string, opts ...CallOption) error {
 	op, err := c.BeginDelete(ctx, id, opts...)
 	if err != nil {
@@ -749,7 +762,7 @@ func (c *SandboxesClient) Delete(ctx context.Context, id string, opts ...CallOpt
 	return err
 }
 
-// BeginDelete sends the delete of Delete and returns at once with the operation to wait for; it never reads the features.
+// BeginDelete force-deletes a sandbox by id asynchronously, without If-Match.
 func (c *SandboxesClient) BeginDelete(ctx context.Context, id string, opts ...CallOption) (*Operation[struct{}], error) {
 	if id == "" {
 		return nil, errors.New("sandbox: Sandboxes.Delete needs a sandbox id")
@@ -761,7 +774,7 @@ func (c *SandboxesClient) BeginDelete(ctx context.Context, id string, opts ...Ca
 	return c.beginDelete(ctx, id, call.idempotencyKey, "")
 }
 
-// RenewTimeout resets the deadline of the sandbox to now plus the timeout, rounded up to whole seconds; it takes no idempotency key.
+// RenewTimeout resets the sandbox deadline to now plus timeout, rounded up to whole seconds.
 func (s *Sandbox) RenewTimeout(ctx context.Context, timeout time.Duration) error {
 	body, err := json.Marshal(wire.SandboxRenewTimeoutRequest{TimeoutSeconds: seconds(timeout)})
 	if err != nil {

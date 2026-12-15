@@ -12,7 +12,6 @@ import (
 	"github.com/docker/sandbox-sdk/go/internal/wire"
 )
 
-// FeaturesClient reads the features of the deployment and caches them with their ETag.
 type FeaturesClient struct {
 	tr *transport
 	// slot holds one token; whoever takes it owns cached, and a waiting caller still honours its context.
@@ -40,26 +39,22 @@ func (f *FeaturesClient) acquire(ctx context.Context) error {
 
 func (f *FeaturesClient) release() { f.slot <- struct{}{} }
 
-// FeatureAspect states whether a behaviour is supported; values the SDK does not know are kept as received.
 type FeatureAspect string
 
-// The aspect values the API documents.
 const (
 	FeatureAspectUnsupported FeatureAspect = "unsupported"
 	FeatureAspectOptional    FeatureAspect = "optional"
 	FeatureAspectRequired    FeatureAspect = "required"
 )
 
-// ActionAuthority says who answers an action; values the SDK does not know are kept as received.
 type ActionAuthority string
 
-// The authority values the API documents.
 const (
 	ActionAuthorityHost      ActionAuthority = "host"
 	ActionAuthorityDelegated ActionAuthority = "delegated"
 )
 
-// FeaturesLimits are the limits of an action; zero means not stated.
+// FeaturesLimits holds per-action limits; zero means unspecified.
 type FeaturesLimits struct {
 	MaxBytes            int64
 	MaxOutputBytes      int64
@@ -70,7 +65,6 @@ type FeaturesLimits struct {
 	MaxStoragePathBytes int
 }
 
-// FeaturesAction describes the behaviour of one operation; an empty aspect means it does not apply.
 type FeaturesAction struct {
 	Served            bool
 	Authority         ActionAuthority
@@ -87,10 +81,9 @@ type FeaturesAction struct {
 	Limits            FeaturesLimits
 }
 
-// Features describes what the deployment serves.
 type Features struct {
 	ETag string
-	// Actions is keyed by action name, `<resource>.<snake action>`.
+	// Actions is keyed by "<resource>.<action>".
 	Actions map[string]FeaturesAction
 }
 
@@ -99,7 +92,7 @@ type featuresAnswer struct {
 	Actions map[string]wire.FeaturesAction `json:"actions"`
 }
 
-// Get revalidates the cached features with If-None-Match, or reads GET /v0/features when there are none.
+// Get fetches or revalidates the deployment's features.
 func (f *FeaturesClient) Get(ctx context.Context) (Features, error) {
 	if err := f.acquire(ctx); err != nil {
 		return Features{}, err

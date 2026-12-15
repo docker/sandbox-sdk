@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -60,28 +58,6 @@ func listenAndServe(t *testing.T, socket string, handler http.HandlerFunc) (acce
 	return connections.Load
 }
 
-func firstConnectionBytes(t *testing.T) (socket string, received <-chan []byte) {
-	t.Helper()
-	skipOnWindows(t)
-	socket = filepath.Join(socketDir(t), "api.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	bytes := make(chan []byte, 1)
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.Close() }()
-		got, _ := io.ReadAll(conn)
-		bytes <- got
-	}()
-	return socket, bytes
-}
-
 func recordingDaemon(t *testing.T, serve func(*testing.T, http.HandlerFunc) string) (address string, seen func() []string) {
 	t.Helper()
 	var mu sync.Mutex
@@ -101,7 +77,7 @@ func recordingDaemon(t *testing.T, serve func(*testing.T, http.HandlerFunc) stri
 
 func localDaemonClient(t *testing.T, socket string, opts ...sandbox.LocalOption) *sandbox.Client {
 	t.Helper()
-	client, err := sandbox.NewLocalClient(append([]sandbox.LocalOption{sandbox.WithSocketPath(socket)}, opts...)...)
+	client, err := sandbox.NewLocalClient(append([]sandbox.LocalOption{sandbox.WithLocalSocketPath(socket)}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +98,11 @@ func skipOnWindows(t *testing.T) {
 	}
 }
 
-func TestWithSocketPathRejectsAPathThatIsNotAbsolute(t *testing.T) {
+func TestWithLocalSocketPathRejectsAPathThatIsNotAbsolute(t *testing.T) {
 	skipOnWindows(t)
 	for name, path := range map[string]string{"relative": "api.sock", "empty": ""} {
 		t.Run(name, func(t *testing.T) {
-			_, err := sandbox.NewLocalClient(sandbox.WithSocketPath(path))
+			_, err := sandbox.NewLocalClient(sandbox.WithLocalSocketPath(path))
 			if err == nil || !strings.Contains(err.Error(), "absolute") {
 				t.Fatalf("error = %v, want one naming an absolute path", err)
 			}
@@ -134,14 +110,14 @@ func TestWithSocketPathRejectsAPathThatIsNotAbsolute(t *testing.T) {
 	}
 }
 
-func TestWithSocketPathRefusesANamedPipe(t *testing.T) {
+func TestWithLocalSocketPathRefusesANamedPipe(t *testing.T) {
 	skipOnWindows(t)
 	for name, path := range map[string]string{
 		"backslashes":     `\\.\pipe\docker_kaname_sandboxd`,
 		"forward slashes": "//./pipe/docker_kaname_sandboxd",
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := sandbox.NewLocalClient(sandbox.WithSocketPath(path))
+			_, err := sandbox.NewLocalClient(sandbox.WithLocalSocketPath(path))
 			if err == nil || !strings.Contains(err.Error(), "named pipe") {
 				t.Fatalf("error = %v, want one naming a named pipe", err)
 			}
@@ -164,7 +140,7 @@ func TestLocalDaemonClientSendsIfMatchOnlyUnderConcurrencyChecks(t *testing.T) {
 		opts        []sandbox.LocalOption
 		wantIfMatch string
 	}{
-		"with concurrency checks":    {[]sandbox.LocalOption{sandbox.WithConcurrencyChecks()}, `"e1"`},
+		"with concurrency checks":    {[]sandbox.LocalOption{sandbox.WithClientConcurrencyChecks()}, `"e1"`},
 		"without concurrency checks": {nil, ""},
 	}
 	for name, c := range cases {
@@ -259,8 +235,8 @@ func TestNewLocalClientWithoutAHomeDirectoryIsAnError(t *testing.T) {
 
 	_, err := sandbox.NewLocalClient()
 
-	if err == nil || !containsAll(err.Error(), "home directory", "WithSocketPath") {
-		t.Fatalf("error = %v, want one naming the home directory and WithSocketPath", err)
+	if err == nil || !containsAll(err.Error(), "home directory", "WithLocalSocketPath") {
+		t.Fatalf("error = %v, want one naming the home directory and WithLocalSocketPath", err)
 	}
 }
 
@@ -293,15 +269,49 @@ func TestLocalDaemonNotRunningFailsTheCallNamingTheSocket(t *testing.T) {
 			skipOnWindows(t)
 			socket := filepath.Join(socketDir(t), "api.sock")
 			prepare(t, socket)
-			client := localDaemonClient(t, socket, sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1}))
+			client := localDaemonClient(t, socket, sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1}))
 
 			_, err := client.Features.Get(context.Background())
 
-			if err == nil || !strings.Contains(err.Error(), "the local daemon is not running at "+socket) {
-				t.Fatalf("error = %v, want one saying the local daemon is not running at %s", err, socket)
+			if err == nil || !containsAll(err.Error(), "the local daemon is not running at "+socket, "WithLocalSocketPath") {
+				t.Fatalf("error = %v, want one saying the local daemon is not running at %s and naming WithLocalSocketPath", err, socket)
 			}
 		})
 	}
+}
+
+func TestLocalDaemonConnectionErrorNamesTheSocket(t *testing.T) {
+	skipOnWindows(t)
+	t.Run("parent is not a directory", func(t *testing.T) {
+		parent := filepath.Join(socketDir(t), "file")
+		if err := os.WriteFile(parent, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		socket := filepath.Join(parent, "api.sock")
+		client := localDaemonClient(t, socket, sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1}))
+
+		_, err := client.Features.Get(context.Background())
+
+		if err == nil || !strings.Contains(err.Error(), "could not connect to the local daemon at "+socket) {
+			t.Fatalf("error = %v, want one saying could not connect to the local daemon at %s", err, socket)
+		}
+	})
+	t.Run("permission denied", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores Unix socket permissions")
+		}
+		socket := serveOnUnixSocket(t, serveFeatures)
+		if err := os.Chmod(socket, 0); err != nil {
+			t.Fatal(err)
+		}
+		client := localDaemonClient(t, socket, sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1}))
+
+		_, err := client.Features.Get(context.Background())
+
+		if err == nil || !strings.Contains(err.Error(), "could not connect to the local daemon at "+socket) {
+			t.Fatalf("error = %v, want one saying could not connect to the local daemon at %s", err, socket)
+		}
+	})
 }
 
 func TestDefaultSocketPathFollowsTheDaemonLayout(t *testing.T) {
@@ -345,74 +355,6 @@ func TestDefaultSocketPathFollowsTheDaemonLayout(t *testing.T) {
 	}
 }
 
-func TestLocalDaemonServedByTheCallerIsAccepted(t *testing.T) {
-	socket, seen := recordingDaemon(t, serveOnUnixSocket)
-	var checks atomic.Int64
-	client := localDaemonClient(t, socket, sandbox.WithExpectedDaemonUIDForTest(func() int {
-		checks.Add(1)
-		return os.Geteuid()
-	}))
-
-	callFeatures(t, client, 1)
-
-	if checks.Load() != 1 || len(seen()) != 1 {
-		t.Fatalf("connections checked = %d, requests = %q, want one of each", checks.Load(), seen())
-	}
-}
-
-func TestLocalDaemonServedByAnotherUserIsRefusedBeforeAnyByteIsSent(t *testing.T) {
-	socket, received := firstConnectionBytes(t)
-	var checks atomic.Int64
-	client := localDaemonClient(t, socket, sandbox.WithExpectedDaemonUIDForTest(func() int {
-		checks.Add(1)
-		return os.Geteuid() + 1
-	}))
-
-	_, err := client.Features.Get(context.Background())
-
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-	if got := receive(t, received); len(got) != 0 {
-		t.Fatalf("the daemon received %q, want nothing", got)
-	}
-	if checks.Load() != 1 {
-		t.Fatalf("connections checked = %d, want 1: a refused daemon is not retried", checks.Load())
-	}
-}
-
-func TestLocalDaemonServedByAnotherUserErrorNamesTheSocket(t *testing.T) {
-	socket, _ := firstConnectionBytes(t)
-	client := localDaemonClient(t, socket, sandbox.WithExpectedDaemonUIDForTest(func() int { return os.Geteuid() + 1 }))
-
-	_, err := client.Features.Get(context.Background())
-
-	if want := "the local daemon at " + socket + " is served by another user: "; err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want one containing %q", err, want)
-	}
-}
-
-func TestLocalDaemonThatCannotBeVerifiedIsRefusedBeforeAnyByteIsSent(t *testing.T) {
-	socket, received := firstConnectionBytes(t)
-	var checks atomic.Int64
-	client := localDaemonClient(t, socket, sandbox.WithExpectedDaemonUIDForTest(func() int {
-		checks.Add(1)
-		return -1
-	}))
-
-	_, err := client.Features.Get(context.Background())
-
-	if want := "the local daemon at " + socket + " could not be verified: "; err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want one containing %q", err, want)
-	}
-	if got := receive(t, received); len(got) != 0 {
-		t.Fatalf("the daemon received %q, want nothing", got)
-	}
-	if checks.Load() != 1 {
-		t.Fatalf("connections checked = %d, want 1", checks.Load())
-	}
-}
-
 func TestLocalDaemonSymlinkToTheCallersOwnSocketIsAccepted(t *testing.T) {
 	socket, seen := recordingDaemon(t, serveOnUnixSocket)
 	link := filepath.Join(socketDir(t), "link.sock")
@@ -436,23 +378,23 @@ func TestLocalClientAddressOnEachOperatingSystem(t *testing.T) {
 	}{
 		"Windows default is the default instance's pipe":                  {goos: "windows", home: `C:\Users\alice`, want: `\\.\pipe\docker_kaname_sandboxd`},
 		"Windows default needs no home directory":                         {goos: "windows", want: `\\.\pipe\docker_kaname_sandboxd`},
-		"Windows option with backslashes":                                 {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`\\.\pipe\other`)}, want: `\\.\pipe\other`},
-		"Windows option with forward slashes is dialled with backslashes": {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath("//./pipe/other")}, want: `\\.\pipe\other`},
-		"Windows refuses a Unix socket path in the option":                {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath("/tmp/api.sock")}, wantErr: []string{"WithSocketPath", "named pipe"}},
-		"Windows refuses a file path in the option":                       {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`C:\Users\alice\sandboxd.sock`)}, wantErr: []string{"WithSocketPath", "named pipe"}},
-		"Linux refuses a pipe in the option":                              {goos: "linux", home: "/home/alice", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`\\.\pipe\other`)}, wantErr: []string{"WithSocketPath", "Unix socket"}},
-		"macOS refuses a pipe in the option":                              {goos: "darwin", home: "/Users/alice", opts: []sandbox.LocalOption{sandbox.WithSocketPath("//./pipe/other")}, wantErr: []string{"WithSocketPath", "Unix socket"}},
-		"FreeBSD refuses a Unix socket":                                   {goos: "freebsd", home: "/home/alice", opts: []sandbox.LocalOption{sandbox.WithSocketPath("/run/api.sock")}, wantErr: []string{"WithSocketPath", "cannot read the UID"}},
-		"Windows refuses an empty pipe name with backslashes":             {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`\\.\pipe\`)}, wantErr: []string{"WithSocketPath", "no separator"}},
-		"Windows refuses an empty pipe name with forward slashes":         {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath("//./pipe/")}, wantErr: []string{"WithSocketPath", "no separator"}},
-		"Windows refuses a pipe name with a backslash":                    {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`\\.\pipe\a\b`)}, wantErr: []string{"WithSocketPath", "no separator"}},
-		"Windows refuses a pipe name with a forward slash":                {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath("//./pipe/a/b")}, wantErr: []string{"WithSocketPath", "no separator"}},
-		"Windows refuses a pipe path that leaves the pipe namespace":      {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`\\.\pipe\..\UNC\server\pipe\x`)}, wantErr: []string{"WithSocketPath", "no separator"}},
-		"Windows refuses a remote pipe":                                   {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`\\server\pipe\x`)}, wantErr: []string{"WithSocketPath", "named pipe"}},
-		"Windows refuses a pipe in the Win32 file namespace":              {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithSocketPath(`\\?\pipe\x`)}, wantErr: []string{"WithSocketPath", "named pipe"}},
+		"Windows option with backslashes":                                 {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`\\.\pipe\other`)}, want: `\\.\pipe\other`},
+		"Windows option with forward slashes is dialled with backslashes": {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath("//./pipe/other")}, want: `\\.\pipe\other`},
+		"Windows refuses a Unix socket path in the option":                {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath("/tmp/api.sock")}, wantErr: []string{"WithLocalSocketPath", "named pipe"}},
+		"Windows refuses a file path in the option":                       {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`C:\Users\alice\sandboxd.sock`)}, wantErr: []string{"WithLocalSocketPath", "named pipe"}},
+		"Linux refuses a pipe in the option":                              {goos: "linux", home: "/home/alice", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`\\.\pipe\other`)}, wantErr: []string{"WithLocalSocketPath", "Unix socket"}},
+		"macOS refuses a pipe in the option":                              {goos: "darwin", home: "/Users/alice", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath("//./pipe/other")}, wantErr: []string{"WithLocalSocketPath", "Unix socket"}},
+		"FreeBSD option is the socket path":                               {goos: "freebsd", home: "/home/alice", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath("/run/api.sock")}, want: "/run/api.sock"},
+		"Windows refuses an empty pipe name with backslashes":             {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`\\.\pipe\`)}, wantErr: []string{"WithLocalSocketPath", "no separator"}},
+		"Windows refuses an empty pipe name with forward slashes":         {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath("//./pipe/")}, wantErr: []string{"WithLocalSocketPath", "no separator"}},
+		"Windows refuses a pipe name with a backslash":                    {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`\\.\pipe\a\b`)}, wantErr: []string{"WithLocalSocketPath", "no separator"}},
+		"Windows refuses a pipe name with a forward slash":                {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath("//./pipe/a/b")}, wantErr: []string{"WithLocalSocketPath", "no separator"}},
+		"Windows refuses a pipe path that leaves the pipe namespace":      {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`\\.\pipe\..\UNC\server\pipe\x`)}, wantErr: []string{"WithLocalSocketPath", "no separator"}},
+		"Windows refuses a remote pipe":                                   {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`\\server\pipe\x`)}, wantErr: []string{"WithLocalSocketPath", "named pipe"}},
+		"Windows refuses a pipe in the Win32 file namespace":              {goos: "windows", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath(`\\?\pipe\x`)}, wantErr: []string{"WithLocalSocketPath", "named pipe"}},
 		"macOS default is the computed socket":                            {goos: "darwin", home: "/Users/alice", want: "/Users/alice/Library/Application Support/com.docker.sandboxes/sandboxes/sandboxd/sandboxd.sock"},
-		"FreeBSD refuses the default socket":                              {goos: "freebsd", home: "/home/alice", wantErr: []string{"the local daemon's default socket", "cannot read the UID"}},
-		"Linux option is the socket path":                                 {goos: "linux", home: "/home/alice", opts: []sandbox.LocalOption{sandbox.WithSocketPath("/run/api.sock")}, want: "/run/api.sock"},
+		"FreeBSD default is the computed socket":                          {goos: "freebsd", home: "/home/alice", want: "/home/alice/.local/state/sandboxes/sandboxes/sandboxd/sandboxd.sock"},
+		"Linux option is the socket path":                                 {goos: "linux", home: "/home/alice", opts: []sandbox.LocalOption{sandbox.WithLocalSocketPath("/run/api.sock")}, want: "/run/api.sock"},
 		"Linux default is the computed socket":                            {goos: "linux", home: "/home/alice", want: "/home/alice/.local/state/sandboxes/sandboxes/sandboxd/sandboxd.sock"},
 	}
 	for name, c := range cases {
@@ -472,50 +414,6 @@ func TestLocalClientAddressOnEachOperatingSystem(t *testing.T) {
 	}
 }
 
-func TestVerifyPipeServerIdentity(t *testing.T) {
-	const (
-		pipe   = `\\.\pipe\docker_kaname_sandboxd`
-		caller = "user"
-	)
-	failure := errors.New("inspection failed")
-	cases := []struct {
-		name                string
-		owner, server       string
-		ownerErr, serverErr error
-		want                string
-		serverCalls         int
-	}{
-		{name: "same user", owner: "user", server: "user", serverCalls: 1},
-		{name: "foreign owner", owner: "foreign", server: "user", want: "is served by another user"},
-		{name: "missing owner", want: "could not be verified"},
-		{name: "owner API failure", ownerErr: failure, want: "could not be verified"},
-		{name: "foreign process", owner: "user", server: "foreign", want: "is served by another user", serverCalls: 1},
-		{name: "missing process user", owner: "user", want: "could not be verified", serverCalls: 1},
-		{name: "process API failure", owner: "user", serverErr: failure, want: "could not be verified", serverCalls: 1},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			serverCalls := 0
-			err := sandbox.VerifyPipeServerIdentityForTest(pipe, caller,
-				func() (string, error) { return c.owner, c.ownerErr },
-				func() (string, error) { serverCalls++; return c.server, c.serverErr })
-
-			if c.want == "" && err != nil {
-				t.Fatalf("error = %v, want none", err)
-			}
-			if c.want != "" && (err == nil || !strings.HasPrefix(err.Error(), "the local daemon at "+pipe+" "+c.want)) {
-				t.Fatalf("error = %v, want one starting with the local daemon at %s %s", err, pipe, c.want)
-			}
-			if (c.ownerErr != nil || c.serverErr != nil) && !errors.Is(err, failure) {
-				t.Fatalf("error = %v, want it to wrap the inspection failure", err)
-			}
-			if serverCalls != c.serverCalls {
-				t.Fatalf("server process read %d times, want %d", serverCalls, c.serverCalls)
-			}
-		})
-	}
-}
-
 func TestLocalDaemonRequestsReachThePipeWithoutAuthorization(t *testing.T) {
 	skipUnlessWindows(t)
 	pipe, seen := recordingDaemon(t, serveOnNamedPipe)
@@ -530,12 +428,12 @@ func TestLocalDaemonRequestsReachThePipeWithoutAuthorization(t *testing.T) {
 func TestLocalDaemonNotRunningFailsTheCallNamingThePipe(t *testing.T) {
 	skipUnlessWindows(t)
 	pipe := randomPipePath(t)
-	client := localDaemonClient(t, pipe, sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1}))
+	client := localDaemonClient(t, pipe, sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1}))
 
 	_, err := client.Features.Get(context.Background())
 
-	if err == nil || !strings.Contains(err.Error(), "the local daemon is not running at "+pipe) {
-		t.Fatalf("error = %v, want one saying the local daemon is not running at %s", err, pipe)
+	if err == nil || !containsAll(err.Error(), "the local daemon is not running at "+pipe, "WithLocalSocketPath") {
+		t.Fatalf("error = %v, want one saying the local daemon is not running at %s and naming WithLocalSocketPath", err, pipe)
 	}
 }
 

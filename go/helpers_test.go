@@ -20,7 +20,7 @@ import (
 const featuresJSON = `{"etag":"rev-1","actions":{` +
 	`"feature.get":{"served":true,"revisions":"optional"},` +
 	`"sandbox.list":{"served":true,"filtering":"optional","ordering":"optional","pagination":["cursor"],"limits":{"max_page_size":100}},` +
-	`"sandbox.create":{"served":false,"replay":"optional","inputs":["mcp"]}},` +
+	`"sandbox.create":{"served":false,"replay":"optional","inputs":["policy_ids"]}},` +
 	`"_info":"Features of this deployment."}`
 
 func TestMain(m *testing.M) {
@@ -59,8 +59,8 @@ func newAPI(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 func newClient(t *testing.T, api *httptest.Server, auth sandbox.Auth, opts ...sandbox.CloudOption) *sandbox.Client {
 	t.Helper()
 	client, err := sandbox.NewCloudClient(auth, append([]sandbox.CloudOption{
-		sandbox.WithEndpoints(api.URL, ""),
-		sandbox.WithHTTPClient(api.Client()),
+		sandbox.WithCloudEndpoints(api.URL, ""),
+		sandbox.WithCloudHTTPClient(api.Client()),
 	}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ const sliceFeaturesJSON = `{"etag":"rev-1","actions":{` +
 	`"kit.resolve":{"served":true},` +
 	`"process.exec":{"served":true},"process.start":{"served":true},"process.get":{"served":true},"process.list":{"served":true},` +
 	`"process.get_output":{"served":true},"process.signal":{"served":true},"process.interact":{"served":true},` +
-	`"sandbox.create":{"served":true,"inputs":["bindings.credentials","bindings.volumes","on_timeout","mcp","policy_ids"]},` +
+	`"sandbox.create":{"served":true,"inputs":["bindings.credentials","bindings.volumes","on_timeout","policy_ids"]},` +
 	`"sandbox.get":{"served":true},"sandbox.list":{"served":true},"sandbox.update":{"served":true},` +
 	`"sandbox.delete":{"served":true},"sandbox.start":{"served":true},"sandbox.stop":{"served":true},` +
 	`"sandbox.renew_timeout":{"served":true}},"_info":"Features of this deployment."}`

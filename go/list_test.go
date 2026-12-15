@@ -32,7 +32,7 @@ func demoPages(w http.ResponseWriter, r *http.Request) {
 func TestListPagesOnDemand(t *testing.T) {
 	client, log := sandboxClient(t, listPages)
 
-	for item, err := range client.Sandboxes.List(context.Background(), sandbox.SandboxListOptions{}) {
+	for item, err := range client.Sandboxes.List(context.Background(), sandbox.ListSandboxesOptions{}) {
 		if err != nil || item.ID() != "a" {
 			t.Fatalf("item = %v, err = %v", item, err)
 		}
@@ -43,7 +43,7 @@ func TestListPagesOnDemand(t *testing.T) {
 	}
 
 	var ids []string
-	for item, err := range client.Sandboxes.List(context.Background(), sandbox.SandboxListOptions{}) {
+	for item, err := range client.Sandboxes.List(context.Background(), sandbox.ListSandboxesOptions{}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func TestListPagesOnDemand(t *testing.T) {
 func TestListSendsTypedFilterOrderAndLimit(t *testing.T) {
 	client, log := sandboxClient(t, listPages)
 
-	for _, err := range client.Sandboxes.List(context.Background(), sandbox.SandboxListOptions{
+	for _, err := range client.Sandboxes.List(context.Background(), sandbox.ListSandboxesOptions{
 		DisplayName: "x", Status: sandbox.SandboxStatusRunning, OrderBy: sandbox.SandboxOrderIDDesc, Limit: 10,
 	}) {
 		if err != nil {
@@ -80,7 +80,7 @@ func TestListSendsTypedFilterOrderAndLimit(t *testing.T) {
 func TestListPageReturnsTotalCountAndCursor(t *testing.T) {
 	client, _ := sandboxClient(t, listPages)
 
-	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.SandboxListOptions{}, "")
+	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.ListSandboxesOptions{}, "")
 
 	if err != nil || len(page.Items) != 2 || page.NextPageCursor != "c1" || page.TotalCount != 3 || page.Items[0].Info().ETag != "ea" {
 		t.Fatalf("page = %+v, err = %v", page, err)
@@ -91,7 +91,7 @@ func TestListErrorEndsTheIteration(t *testing.T) {
 	client, _ := sandboxClient(t, serveError(http.StatusForbidden, "", errorEnvelope("permission_denied", "")))
 
 	var errs int
-	for _, err := range client.Sandboxes.List(context.Background(), sandbox.SandboxListOptions{}) {
+	for _, err := range client.Sandboxes.List(context.Background(), sandbox.ListSandboxesOptions{}) {
 		if err == nil {
 			t.Fatal("expected an error item")
 		}
@@ -107,7 +107,7 @@ func TestListFilterValueWithACommaIsRefusedBeforeTheRequest(t *testing.T) {
 	client, log := sandboxClient(t, listPages)
 
 	var gotErr error
-	for _, err := range client.Sandboxes.List(context.Background(), sandbox.SandboxListOptions{DisplayName: "a,b"}) {
+	for _, err := range client.Sandboxes.List(context.Background(), sandbox.ListSandboxesOptions{DisplayName: "a,b"}) {
 		gotErr = err
 	}
 
@@ -126,7 +126,7 @@ func TestGetByDisplayNameReturnsTheCompleteSandbox(t *testing.T) {
 		default:
 			writeJSON(w, http.StatusOK, sandboxJSON("sbx1", "running", "e2"))
 		}
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 
 	found, err := client.Sandboxes.GetByDisplayName(context.Background(), "demo")
 	if err != nil {
@@ -228,7 +228,7 @@ func TestListReportsTheBindingsOfEachSandbox(t *testing.T) {
 	client, _ := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, `{"sandboxes":[{"id":"a","status":"running","bindings":`+bindingsJSON+`},{"id":"b","status":"running"}],"total_count":2,"_info":"A page."}`)
 	})
-	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.SandboxListOptions{}, "")
+	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.ListSandboxesOptions{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func scriptedWithAuth(t *testing.T, auth sandbox.Auth, answer func(call int, w h
 }
 
 func fastRetries(attempts int) sandbox.CloudOption {
-	return sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: attempts, Delay: time.Millisecond, MaxDelay: time.Minute})
+	return sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: attempts, Delay: time.Millisecond, MaxDelay: time.Minute})
 }
 
 func retryAfter(seconds string, status int, reason string) func(int, http.ResponseWriter, *http.Request) {
@@ -138,7 +138,7 @@ func TestCancellationWhileWaitingToRetryReturnsTheContextError(t *testing.T) {
 		w.(http.Flusher).Flush()
 		close(sent)
 	})
-	client := newClient(sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
+	client := newClient(sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
 	go func() {
 		<-sent
 		cancel()
@@ -180,8 +180,8 @@ func TestCancellationWhileWaitingToRetryKeepsTheLastAPIError(t *testing.T) {
 		serveError(http.StatusServiceUnavailable, "req-unavailable", errorEnvelope("unavailable", ""))(w, r)
 	})
 	client := newClient(t, api, withToken("t"),
-		sandbox.WithHTTPClient(&http.Client{Transport: cancelOnAnswer{base: api.Client().Transport, cancel: cancel}}),
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
+		sandbox.WithCloudHTTPClient(&http.Client{Transport: cancelOnAnswer{base: api.Client().Transport, cancel: cancel}}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
 
 	_, err := client.Features.Get(ctx)
 
@@ -201,8 +201,8 @@ func TestCancellationWhileWaitingToRetryTheFeaturesCheckKeepsTheLastAPIError(t *
 		serveError(http.StatusServiceUnavailable, "req-unavailable", errorEnvelope("unavailable", ""))(w, r)
 	})
 	client := newClient(t, api, withToken("t"),
-		sandbox.WithHTTPClient(&http.Client{Transport: cancelOnAnswer{base: api.Client().Transport, cancel: cancel}}),
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
+		sandbox.WithCloudHTTPClient(&http.Client{Transport: cancelOnAnswer{base: api.Client().Transport, cancel: cancel}}),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 2 * time.Minute}))
 
 	_, err := client.Sandboxes.Get(ctx, "sb-1")
 
@@ -233,7 +233,7 @@ func TestRetryAfterHTTPDateIsRead(t *testing.T) {
 
 func TestRetryWaitPastTheDeadlineReturnsTheAPIErrorAtOnce(t *testing.T) {
 	log, newClient := scripted(t, always503("300"))
-	client := newClient(sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 10 * time.Minute}))
+	client := newClient(sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 4, Delay: time.Second, MaxDelay: 10 * time.Minute}))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
@@ -319,8 +319,8 @@ func TestFeaturesGetReturnsADeepCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := second.Actions["sandbox.create"].Inputs[0]; got != "mcp" {
-		t.Fatalf("second result Inputs[0] = %q, want mcp", got)
+	if got := second.Actions["sandbox.create"].Inputs[0]; got != "policy_ids" {
+		t.Fatalf("second result Inputs[0] = %q, want policy_ids", got)
 	}
 }
 
