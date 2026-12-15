@@ -7,51 +7,70 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"os/exec"
 	"strings"
 	"time"
 )
 
 const (
-	commandTimeout   = 4 * time.Minute
+	commandTimeout   = 30 * time.Second
 	commandWaitDelay = 5 * time.Second
 	stderrTail       = 2048
 )
 
-// Token is a bearer token and its expiry; a zero Expiry means unknown, and the token is then used until the API rejects it.
+// Token is a bearer token and its optional expiry (zero means unknown).
 type Token struct {
 	Value  string
 	Expiry time.Time
 }
 
-// TokenSource supplies bearer tokens; the client caches them and asks again before they expire or after the API rejects them.
 type TokenSource interface {
 	Token(ctx context.Context) (Token, error)
 }
 
-type staticSource string
+// staticSource always formats, logs, and marshals as [REDACTED].
+// It holds the token behind a pointer, and is used through one, because fmt prints the unexported fields of a struct without calling Format: it shows an address, not the token.
+type staticSource struct{ value *string }
 
-func (s staticSource) Token(context.Context) (Token, error) {
-	return Token{Value: string(s), Expiry: jwtExpiry(string(s))}, nil
+func (*staticSource) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted) }
+
+func (*staticSource) LogValue() slog.Value { return slog.StringValue(redacted) }
+
+func (*staticSource) MarshalJSON() ([]byte, error) { return json.Marshal(redacted) }
+
+func (s *staticSource) Token(context.Context) (Token, error) {
+	return Token{Value: *s.value, Expiry: jwtExpiry(*s.value)}, nil
 }
 
-// StaticToken is a source that always returns the given token.
-func StaticToken(value string) TokenSource { return staticSource(value) }
+// StaticToken returns a TokenSource that always yields value.
+func StaticToken(value string) TokenSource { return &staticSource{value: &value} }
 
-type commandSource struct {
+// commandSource always formats, logs, and marshals as [REDACTED].
+// Like staticSource, it holds what it prints behind a pointer.
+type commandSource struct{ command *commandLine }
+
+type commandLine struct {
 	name string
 	args []string
 }
 
-// CommandToken is a source that runs a command and takes its trimmed standard output as the token.
+func (*commandSource) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted) }
+
+func (*commandSource) LogValue() slog.Value { return slog.StringValue(redacted) }
+
+func (*commandSource) MarshalJSON() ([]byte, error) { return json.Marshal(redacted) }
+
+// CommandToken returns a TokenSource that runs name with args and uses its trimmed stdout as the token.
 func CommandToken(name string, args ...string) TokenSource {
-	return commandSource{name: name, args: args}
+	return &commandSource{command: &commandLine{name: name, args: args}}
 }
 
-func (c commandSource) Token(ctx context.Context) (Token, error) {
+func (c *commandSource) Token(ctx context.Context) (Token, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.name, c.args...)
+	cmd := exec.CommandContext(ctx, c.command.name, c.command.args...)
 	cmd.WaitDelay = commandWaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

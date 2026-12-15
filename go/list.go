@@ -5,7 +5,7 @@ import (
 	"iter"
 )
 
-// Page is one page of a list: its items, the cursor of the next page (empty on the last) and the total number of items matching the filter.
+// Page is one page of list results; NextPageCursor is empty on the last page.
 type Page[T any] struct {
 	Items          []T
 	NextPageCursor string

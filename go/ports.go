@@ -13,56 +13,46 @@ import (
 	"github.com/docker/sandbox-sdk/go/internal/wire"
 )
 
-// PortProtocol is the protocol of a published port or of one of its bindings; values the SDK does not know are kept as received.
 type PortProtocol string
 
-// The protocols the API documents; a port is published as tcp, and its bindings report the family they listen on.
 const (
 	PortProtocolTCP  PortProtocol = "tcp"
 	PortProtocolTCP4 PortProtocol = "tcp4"
 	PortProtocolTCP6 PortProtocol = "tcp6"
 )
 
-// Port is a published port of a sandbox as it was read: a value, which no call changes. ETag is its revision without quotes; it changes whenever a binding changes.
 type Port struct {
 	Number   int
 	Protocol PortProtocol
-	// URL is where the port is reachable; empty when the deployment reports none.
 	URL      string
 	ETag     string
 	Bindings []PortBinding
 }
 
-// PortBinding is one host binding of a published port. HostIP and HostPort are nil when the deployment reports none;
-// an empty HostIP is a binding on every address, and a HostPort of 0 is an explicit value.
+// PortBinding is one host binding of a published port.
+// HostIP and HostPort are nil when unreported; an empty HostIP means all addresses.
 type PortBinding struct {
 	Protocol PortProtocol
 	HostIP   *string
 	HostPort *int
-	// URL is where this binding is reachable, and Name its label on the deployment; each is empty when none is reported.
-	URL  string
-	Name string
+	URL      string
+	Name     string
 }
 
-// PortOrder is an ordering of a port list.
 type PortOrder string
 
-// The orderings of a port list, by port number.
 const (
 	PortOrderIDAsc  PortOrder = "id asc"
 	PortOrderIDDesc PortOrder = "id desc"
 )
 
-// PortListOptions filters, orders and sizes the pages of a port list; the zero value lists every port, by ascending number.
-type PortListOptions struct {
-	// Protocol keeps the ports with a binding of that protocol.
+type ListPortsOptions struct {
 	Protocol PortProtocol
 	OrderBy  PortOrder
-	// Limit is the number of items per page; zero leaves it to the deployment.
-	Limit int
+	Limit    int
 }
 
-func (o PortListOptions) query(pageCursor string) (url.Values, error) {
+func (o ListPortsOptions) query(pageCursor string) (url.Values, error) {
 	if strings.Contains(string(o.Protocol), ",") {
 		return nil, fmt.Errorf("sandbox: filter value %q contains a comma", o.Protocol)
 	}
@@ -118,8 +108,7 @@ func decodePort(resp *response) (Port, error) {
 	return port, nil
 }
 
-// CreatePort publishes a TCP port of the sandbox and returns it; a port that is already published is an error that matches ErrConflict.
-// It carries an Idempotency-Key, except where the deployment reports replay unsupported for the action.
+// CreatePort publishes a TCP port on the sandbox.
 func (s *Sandbox) CreatePort(ctx context.Context, number int, opts ...CallOption) (Port, error) {
 	if err := checkPortNumber("CreatePort", number); err != nil {
 		return Port{}, err
@@ -143,9 +132,9 @@ func (s *Sandbox) CreatePort(ctx context.Context, number int, opts ...CallOption
 	return decodePort(resp)
 }
 
-// GetPort reads a published port of the sandbox; a port that is not published is an error that matches ErrNotFound.
-func (s *Sandbox) GetPort(ctx context.Context, number int) (Port, error) {
-	if err := checkPortNumber("GetPort", number); err != nil {
+// Port reads a published port by number.
+func (s *Sandbox) Port(ctx context.Context, number int) (Port, error) {
+	if err := checkPortNumber("Port", number); err != nil {
 		return Port{}, err
 	}
 	resp, err := s.action(ctx, "port.get", request{method: http.MethodGet, path: portPath(s.id, number)})
@@ -155,8 +144,8 @@ func (s *Sandbox) GetPort(ctx context.Context, number int) (Port, error) {
 	return decodePort(resp)
 }
 
-// ListPortsPage reads one page of the published ports of the sandbox; an empty cursor reads the first.
-func (s *Sandbox) ListPortsPage(ctx context.Context, opts PortListOptions, pageCursor string) (Page[Port], error) {
+// PortsPage returns one page of published ports (empty pageCursor starts at the first page).
+func (s *Sandbox) PortsPage(ctx context.Context, opts ListPortsOptions, pageCursor string) (Page[Port], error) {
 	query, err := opts.query(pageCursor)
 	if err != nil {
 		return Page[Port]{}, err
@@ -176,15 +165,14 @@ func (s *Sandbox) ListPortsPage(ctx context.Context, opts PortListOptions, pageC
 	return page, nil
 }
 
-// ListPorts iterates over the published ports of the sandbox, fetching a page only when the loop asks for more items; an error ends the iteration.
-func (s *Sandbox) ListPorts(ctx context.Context, opts PortListOptions) iter.Seq2[Port, error] {
+// Ports lazily iterates over published ports of the sandbox.
+func (s *Sandbox) Ports(ctx context.Context, opts ListPortsOptions) iter.Seq2[Port, error] {
 	return pages(ctx, func(ctx context.Context, pageCursor string) (Page[Port], error) {
-		return s.ListPortsPage(ctx, opts, pageCursor)
+		return s.PortsPage(ctx, opts, pageCursor)
 	})
 }
 
-// DeletePort unpublishes a port of the sandbox; a port that is not published is success, and a sandbox that is gone an error that matches ErrNotFound.
-// It sends no If-Match, even under WithConcurrencyChecks.
+// DeletePort unpublishes a port; an unpublished port succeeds.
 func (s *Sandbox) DeletePort(ctx context.Context, number int) error {
 	if err := checkPortNumber("DeletePort", number); err != nil {
 		return err

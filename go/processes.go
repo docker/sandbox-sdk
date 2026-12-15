@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -19,10 +18,9 @@ import (
 	"github.com/docker/sandbox-sdk/go/internal/wire"
 )
 
-// ProcessStatus is the status of a process; values the SDK does not know are kept as received.
+// ProcessStatus is the lifecycle status of a process.
 type ProcessStatus string
 
-// The statuses the API documents.
 const (
 	ProcessStatusRunning ProcessStatus = "running"
 	ProcessStatusExited  ProcessStatus = "exited"
@@ -31,26 +29,33 @@ const (
 // ProcessTerminalSize is the size of a pseudo-terminal in character cells.
 type ProcessTerminalSize struct{ Rows, Cols int }
 
-// Cmd is a command to run in a sandbox, made by Sandbox.Command or by KitCommands; Env, WorkingDir and User are the API's env, working_dir and user, sent when not empty, and Stdout and Stderr receive the output of Run, a nil writer discarding its stream.
-// Console, when set, is the terminal of the process: Start and Run start it on a pseudo-terminal of the console's size and bind the console to it; it must be comparable, as for Process.AttachConsole; Stdout and Stderr must be nil, and Exec, Output and CombinedOutput refuse it.
-// No call changes it, so it can run again. As with os/exec, its fields must not be modified while a call of it runs; assigning new values between runs is fine.
+// Cmd is a command to run in a sandbox, shaped after os/exec.Cmd.
+// Env entries have the form "KEY=value" (last value wins on duplicates).
+// Stdin, Stdout, and Stderr are used by Run (Stdin also by Output/CombinedOutput, Stderr by Output);
+// Console attaches a terminal on Start/Run and is mutually exclusive with Stdin, Stdout, and Stderr.
 type Cmd struct {
-	Env        map[string]string
-	WorkingDir string
-	User       string
-	Stdout     io.Writer
-	Stderr     io.Writer
-	Console    Console
+	Args    []string
+	Env     []string
+	Dir     string
+	User    string
+	Stdin   io.Reader
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Console Console
 
 	sandbox       *Sandbox
-	args          []string
 	err           error
 	needsTerminal bool
 }
 
-// Command returns the command name with its arguments, to run in the sandbox with Exec, Start, Run, Output or CombinedOutput.
+// Command returns a Cmd to run name with args in the sandbox.
 func (s *Sandbox) Command(name string, args ...string) *Cmd {
-	return &Cmd{sandbox: s, args: append([]string{name}, args...)}
+	return &Cmd{sandbox: s, Args: append([]string{name}, args...)}
+}
+
+// String returns the command and its arguments joined by spaces.
+func (c *Cmd) String() string {
+	return strings.Join(c.Args, " ")
 }
 
 func (c *Cmd) check(method string) error {
@@ -59,8 +64,10 @@ func (c *Cmd) check(method string) error {
 		return fmt.Errorf("sandbox: %s on a Cmd without a sandbox: make it with Command on a non-nil *Sandbox", method)
 	case c.err != nil:
 		return fmt.Errorf("sandbox: %s: %w", method, c.err)
-	case len(c.args) == 0 || c.args[0] == "":
+	case len(c.Args) == 0 || c.Args[0] == "":
 		return fmt.Errorf("sandbox: %s needs a command name", method)
+	case c.Console != nil && c.Stdin != nil:
+		return refuseCmd(method, "Stdin is set beside Console")
 	case c.Console != nil && c.Stdout != nil:
 		return refuseCmd(method, "Stdout is set beside Console")
 	case c.Console != nil && c.Stderr != nil:
@@ -68,7 +75,25 @@ func (c *Cmd) check(method string) error {
 	case c.Console != nil && !reflect.ValueOf(c.Console).Comparable():
 		return refuseCmd(method, fmt.Sprintf("Console %T is not comparable, as Process.AttachConsole requires", c.Console))
 	}
+	if _, err := parseEnv(c.Env); err != nil {
+		return refuseCmd(method, err.Error())
+	}
 	return nil
+}
+
+func parseEnv(entries []string) (map[string]string, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	env := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || key == "" {
+			return nil, fmt.Errorf("invalid Env entry %q: expected KEY=value", entry)
+		}
+		env[key] = value
+	}
+	return env, nil
 }
 
 // refuseCmd is the error of a call that the fields of its Cmd do not fit, returned before any request; it matches ErrInvalidArgument.
@@ -76,14 +101,25 @@ func refuseCmd(method, reason string) error {
 	return fmt.Errorf("%w: %s: %s", ErrInvalidArgument, method, reason)
 }
 
-// StartOption adjusts one call of Cmd.Start; a CallOption such as WithIdempotencyKey is one too.
-type StartOption interface{ applyStart(*startOptions) }
+// ProcessOption is accepted by Cmd.Start, Cmd.Run, Cmd.Output and Cmd.CombinedOutput; a CallOption is also a ProcessOption.
+type ProcessOption interface{ applyStart(*startOptions) }
 
 type startOptions struct {
 	calls []CallOption
 	label string
 	tag   string
 	pty   *ProcessTerminalSize
+
+	console       Console
+	consolePassed bool
+}
+
+func collectStartOptions(opts []ProcessOption) startOptions {
+	var collected startOptions
+	for _, opt := range opts {
+		opt.applyStart(&collected)
+	}
+	return collected
 }
 
 type startOption func(*startOptions)
@@ -92,19 +128,30 @@ func (f startOption) applyStart(o *startOptions) { f(o) }
 
 func (o CallOption) applyStart(s *startOptions) { s.calls = append(s.calls, o) }
 
-// WithLabel sets the label of a started process.
-func WithLabel(label string) StartOption {
+// WithProcessLabel sets the label of a started process.
+func WithProcessLabel(label string) ProcessOption {
 	return startOption(func(o *startOptions) { o.label = label })
 }
 
-// WithTag sets the tag of a started process, the exact value ProcessListOptions.Tag finds it by.
-func WithTag(tag string) StartOption {
+// WithProcessTag sets the tag of a started process for filtering with ListProcessesOptions.Tag.
+func WithProcessTag(tag string) ProcessOption {
 	return startOption(func(o *startOptions) { o.tag = tag })
 }
 
-// WithPTY gives a started process a pseudo-terminal of the given initial size.
-func WithPTY(size ProcessTerminalSize) StartOption {
+// WithProcessPTY allocates a pseudo-terminal of the given initial size for the process.
+func WithProcessPTY(size ProcessTerminalSize) ProcessOption {
 	return startOption(func(o *startOptions) { o.pty = &size })
+}
+
+// WithProcessConsole sets Cmd.Console to console, so Start and Run allocate a pseudo-terminal sized from it and attach it.
+func WithProcessConsole(console Console) ProcessOption {
+	return startOption(func(o *startOptions) { o.console, o.consolePassed = console, true })
+}
+
+func (c *Cmd) setConsoleFrom(opts []ProcessOption) {
+	if collected := collectStartOptions(opts); collected.consolePassed {
+		c.Console = collected.console
+	}
 }
 
 func nilIfBlank(s string) *string {
@@ -116,45 +163,10 @@ func nilIfBlank(s string) *string {
 
 const largeAnswerLimit = 16 << 20
 
-// ProcessExecResult is the outcome of Exec; Incomplete reports that the deployment's output cap cut the output, as the API's incomplete does.
-type ProcessExecResult struct {
-	ExitCode   int
-	Stdout     []byte
-	Stderr     []byte
-	Incomplete bool
-}
-
-// Exec runs the command to completion with a single request and returns its exit code and output; a non-zero exit code is a result, not an error.
-// The request is retried only once after a 401. Above the deployment's output cap it returns the partial result with Incomplete set and no error; Run, Output and CombinedOutput have no cap.
-// Console must be nil, since exec has no pseudo-terminal.
-func (c *Cmd) Exec(ctx context.Context) (ProcessExecResult, error) {
-	if err := c.checkTerminal("Cmd.Exec", nil); err != nil {
-		return ProcessExecResult{}, err
-	}
-	if c.Console != nil {
-		return ProcessExecResult{}, refuseCmd("Cmd.Exec", "Console is set, and exec has no pseudo-terminal")
-	}
-	body, err := json.Marshal(wire.ProcessExecRequest{
-		Cmd: c.args, Env: nilIfNoEntries(c.Env), User: nilIfBlank(c.User), WorkingDir: nilIfBlank(c.WorkingDir),
-	})
-	if err != nil {
-		return ProcessExecResult{}, fmt.Errorf("sandbox: encode exec request: %w", err)
-	}
-	resp, err := c.sandbox.action(ctx, "process.exec", request{method: http.MethodPost, path: sandboxPath(c.sandbox.ID()) + "/exec", body: body, single: true, maxBody: largeAnswerLimit})
-	if err != nil {
-		return ProcessExecResult{}, err
-	}
-	var executed wire.ProcessExecResult
-	if err := resp.decode(&executed); err != nil {
-		return ProcessExecResult{}, err
-	}
-	result := ProcessExecResult{ExitCode: int(executed.ExitCode), Stdout: executed.Stdout, Stderr: executed.Stderr, Incomplete: executed.Incomplete}
-	return result, nil
-}
-
-// ProcessInfo is the state of a process when it was read; ETag is its revision without quotes and PID is 0 when unknown.
+// ProcessInfo is a snapshot of a process.
 type ProcessInfo struct {
 	ID        string
+	SandboxID string
 	PID       int
 	Status    ProcessStatus
 	ExitCode  *int
@@ -162,6 +174,10 @@ type ProcessInfo struct {
 	Tag       string
 	CreatedAt time.Time
 	ETag      string
+	// LastStreamSequence is the stream sequence of the last output chunk; 0 before any output.
+	LastStreamSequence uint64
+	// ReceiptKind is the API's receipt kind for the process.
+	ReceiptKind string
 }
 
 type processState struct {
@@ -169,7 +185,7 @@ type processState struct {
 	lastStreamSequence string
 }
 
-// Process is a live handle to a process: it holds the state last read and replaces it when Refresh or Wait succeeds; it is safe for concurrent use.
+// Process is a handle to a sandbox process; safe for concurrent use.
 type Process struct {
 	sandbox *Sandbox
 	id      string
@@ -177,10 +193,8 @@ type Process struct {
 	console *consoleBinding
 }
 
-// ID is the id of the process.
 func (p *Process) ID() string { return p.id }
 
-// Status is the status of the process as last read.
 func (p *Process) Status() ProcessStatus { return p.current().info.Status }
 
 func (p *Process) current() processState {
@@ -190,7 +204,6 @@ func (p *Process) current() processState {
 	return processState{}
 }
 
-// Info is a copy of the state last read.
 func (p *Process) Info() ProcessInfo {
 	info := p.current().info
 	if info.ExitCode != nil {
@@ -200,7 +213,6 @@ func (p *Process) Info() ProcessInfo {
 	return info
 }
 
-// String is the id and the status of the process as last read, such as "p1 (running)"; empty for a zero Process.
 func (p *Process) String() string {
 	if p.state.Load() == nil {
 		return ""
@@ -209,23 +221,29 @@ func (p *Process) String() string {
 }
 
 type wireProcess struct {
-	id, label, status, etag string
-	lastStreamSequence      string
-	tag                     *string
-	pid, exitCode           *int32
-	createdAt               *time.Time
+	id, sandboxID       string
+	label, status, etag string
+	lastStreamSequence  string
+	tag, receiptKind    *string
+	pid, exitCode       *int32
+	createdAt           *time.Time
 }
 
-func processStateOf(w wireProcess) *processState {
+func processStateOf(w wireProcess) (*processState, error) {
+	lastStreamSequence, err := strconv.ParseUint(w.lastStreamSequence, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: decode answer: %w", err)
+	}
 	info := ProcessInfo{
-		ID: w.id, Status: ProcessStatus(w.status), Label: w.label, Tag: valueOf(w.tag),
+		ID: w.id, SandboxID: w.sandboxID, Status: ProcessStatus(w.status), Label: w.label, Tag: valueOf(w.tag),
 		CreatedAt: valueOf(w.createdAt), ETag: w.etag, PID: int(valueOf(w.pid)),
+		LastStreamSequence: lastStreamSequence, ReceiptKind: valueOf(w.receiptKind),
 	}
 	if w.exitCode != nil {
 		code := int(*w.exitCode)
 		info.ExitCode = &code
 	}
-	return &processState{info: info, lastStreamSequence: w.lastStreamSequence}
+	return &processState{info: info, lastStreamSequence: w.lastStreamSequence}, nil
 }
 
 func (s *Sandbox) newProcess(state *processState) *Process {
@@ -234,7 +252,7 @@ func (s *Sandbox) newProcess(state *processState) *Process {
 	return p
 }
 
-func decodeProcessState(resp *response) (*processState, error) {
+func decodeProcessState(resp *response, sandboxID string) (*processState, error) {
 	var p wire.Process
 	if err := resp.decode(&p); err != nil {
 		return nil, err
@@ -244,19 +262,20 @@ func decodeProcessState(resp *response) (*processState, error) {
 		etag = strings.Trim(resp.header.Get("ETag"), `"`)
 	}
 	return processStateOf(wireProcess{
-		id: p.Id, label: p.Label, status: string(p.Status), etag: etag, tag: p.Tag,
+		id: p.Id, sandboxID: sandboxID, label: p.Label, status: string(p.Status), etag: etag, tag: p.Tag, receiptKind: p.ReceiptKind,
 		pid: p.Pid, exitCode: p.ExitCode, createdAt: p.CreatedAt, lastStreamSequence: p.LastStreamSequence,
-	}), nil
+	})
 }
 
 func processPath(sandboxID, processID string) string {
 	return sandboxPath(sandboxID) + "/processes/" + url.PathEscape(processID)
 }
 
-// Start starts the command and returns as soon as the process has started; the request carries an Idempotency-Key and is retried by the client's RetryPolicy.
-// A process on a pseudo-terminal, from WithPTY or Console, has TERM=xterm-256color unless Env sets TERM. With Console set, the pseudo-terminal has the console's size, which WithPTY replaces.
-// With Console set, Start binds the console to the process in the background, as Process.AttachConsole does, under ctx: when ctx ends before the exit, the console is restored and the process keeps running. Process.Wait returns once the console is restored. Where the deployment does not serve process.interact, Start with Console returns ErrNotSupported before the start.
-func (c *Cmd) Start(ctx context.Context, opts ...StartOption) (*Process, error) {
+// Start starts the command and returns a handle to the running process.
+// With a PTY (WithProcessPTY, WithProcessConsole or Console), TERM defaults to xterm-256color unless set in Env.
+// With Console set, Start binds the console under ctx and Process.Wait waits for it to be restored.
+func (c *Cmd) Start(ctx context.Context, opts ...ProcessOption) (*Process, error) {
+	c.setConsoleFrom(opts)
 	if err := c.check("Cmd.Start"); err != nil {
 		return nil, err
 	}
@@ -276,8 +295,12 @@ func (c *Cmd) Start(ctx context.Context, opts ...StartOption) (*Process, error) 
 	if err != nil {
 		return nil, err
 	}
+	env, err := c.wireEnv(process.pty != nil)
+	if err != nil {
+		return nil, refuseCmd("Cmd.Start", err.Error())
+	}
 	start := wire.ProcessStartRequest{
-		Cmd: c.args, Env: c.wireEnv(process.pty != nil), User: nilIfBlank(c.User), WorkingDir: nilIfBlank(c.WorkingDir),
+		Cmd: c.Args, Env: env, User: nilIfBlank(c.User), WorkingDir: nilIfBlank(c.Dir),
 		Label: nilIfBlank(process.label), Tag: nilIfBlank(process.tag),
 	}
 	if process.pty != nil {
@@ -293,7 +316,7 @@ func (c *Cmd) Start(ctx context.Context, opts ...StartOption) (*Process, error) 
 	if err != nil {
 		return nil, err
 	}
-	state, err := decodeProcessState(resp)
+	state, err := decodeProcessState(resp, c.sandbox.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -306,13 +329,18 @@ func (c *Cmd) Start(ctx context.Context, opts ...StartOption) (*Process, error) 
 
 const defaultTerminalType = "xterm-256color"
 
-func (c *Cmd) wireEnv(onPTY bool) *map[string]string {
-	if _, set := c.Env["TERM"]; onPTY && !set {
-		env := map[string]string{"TERM": defaultTerminalType}
-		maps.Copy(env, c.Env)
-		return &env
+func (c *Cmd) wireEnv(onPTY bool) (*map[string]string, error) {
+	env, err := parseEnv(c.Env)
+	if err != nil {
+		return nil, err
 	}
-	return nilIfNoEntries(c.Env)
+	if _, set := env["TERM"]; onPTY && !set {
+		if env == nil {
+			env = make(map[string]string, 1)
+		}
+		env["TERM"] = defaultTerminalType
+	}
+	return nilIfNoEntries(env), nil
 }
 
 func (c *Cmd) consoleSize() *ProcessTerminalSize {
@@ -322,26 +350,26 @@ func (c *Cmd) consoleSize() *ProcessTerminalSize {
 	return new(c.Console.Size())
 }
 
-// GetProcess reads a process of the sandbox.
-func (s *Sandbox) GetProcess(ctx context.Context, id string) (*Process, error) {
+// Process reads a process of the sandbox by id.
+func (s *Sandbox) Process(ctx context.Context, id string) (*Process, error) {
 	resp, err := s.action(ctx, "process.get", request{method: http.MethodGet, path: processPath(s.ID(), id)})
 	if err != nil {
 		return nil, err
 	}
-	state, err := decodeProcessState(resp)
+	state, err := decodeProcessState(resp, s.ID())
 	if err != nil {
 		return nil, err
 	}
 	return s.newProcess(state), nil
 }
 
-// Refresh reads the process again and replaces the state of the handle; a handle that holds an exited state keeps it.
+// Refresh reloads the process state from the API.
 func (p *Process) Refresh(ctx context.Context) error {
 	resp, err := p.sandbox.action(ctx, "process.get", request{method: http.MethodGet, path: processPath(p.sandbox.ID(), p.id)})
 	if err != nil {
 		return err
 	}
-	state, err := decodeProcessState(resp)
+	state, err := decodeProcessState(resp, p.sandbox.ID())
 	if err != nil {
 		return err
 	}
@@ -362,25 +390,23 @@ func (p *Process) replaceState(next *processState) {
 	}
 }
 
-// ProcessOrder is an ordering of a process list.
+// ProcessOrder orders a process list.
 type ProcessOrder string
 
-// The orderings of a process list.
 const (
 	ProcessOrderCreatedAtAsc  ProcessOrder = "created_at asc"
 	ProcessOrderCreatedAtDesc ProcessOrder = "created_at desc"
 )
 
-// ProcessListOptions filters, orders and sizes the pages of a process list; the zero value lists everything.
-type ProcessListOptions struct {
+// ListProcessesOptions filters and orders Processes / ProcessesPage.
+type ListProcessesOptions struct {
 	Tag     string
 	Status  ProcessStatus
 	OrderBy ProcessOrder
-	// Limit is the number of items per page; zero leaves it to the deployment.
-	Limit int
+	Limit   int
 }
 
-func (o ProcessListOptions) query(pageCursor string) (url.Values, error) {
+func (o ListProcessesOptions) query(pageCursor string) (url.Values, error) {
 	for _, value := range []string{o.Tag, string(o.Status)} {
 		if strings.Contains(value, ",") {
 			return nil, fmt.Errorf("sandbox: filter value %q contains a comma", value)
@@ -409,8 +435,8 @@ func (o ProcessListOptions) query(pageCursor string) (url.Values, error) {
 	return query, nil
 }
 
-// ListProcessesPage reads one page of the processes of the sandbox; an empty pageCursor reads the first.
-func (s *Sandbox) ListProcessesPage(ctx context.Context, opts ProcessListOptions, pageCursor string) (Page[*Process], error) {
+// ProcessesPage returns one page of processes (empty pageCursor starts at the first page).
+func (s *Sandbox) ProcessesPage(ctx context.Context, opts ListProcessesOptions, pageCursor string) (Page[*Process], error) {
 	query, err := opts.query(pageCursor)
 	if err != nil {
 		return Page[*Process]{}, err
@@ -425,31 +451,32 @@ func (s *Sandbox) ListProcessesPage(ctx context.Context, opts ProcessListOptions
 	}
 	page := Page[*Process]{NextPageCursor: valueOf(list.NextPageCursor), TotalCount: list.TotalCount}
 	for _, item := range list.Processes {
-		page.Items = append(page.Items, s.newProcess(processStateOf(wireProcess{
-			id: item.Id, label: item.Label, status: string(item.Status), etag: valueOf(item.Etag), tag: item.Tag,
+		state, err := processStateOf(wireProcess{
+			id: item.Id, sandboxID: s.ID(), label: item.Label, status: string(item.Status), etag: valueOf(item.Etag), tag: item.Tag, receiptKind: item.ReceiptKind,
 			pid: item.Pid, exitCode: item.ExitCode, createdAt: item.CreatedAt, lastStreamSequence: item.LastStreamSequence,
-		})))
+		})
+		if err != nil {
+			return Page[*Process]{}, err
+		}
+		page.Items = append(page.Items, s.newProcess(state))
 	}
 	return page, nil
 }
 
-// ListProcesses iterates over the processes of the sandbox, fetching a page only when the loop asks for more items; an error ends the iteration.
-func (s *Sandbox) ListProcesses(ctx context.Context, opts ProcessListOptions) iter.Seq2[*Process, error] {
+// Processes lazily iterates over matching processes of the sandbox.
+func (s *Sandbox) Processes(ctx context.Context, opts ListProcessesOptions) iter.Seq2[*Process, error] {
 	return pages(ctx, func(ctx context.Context, pageCursor string) (Page[*Process], error) {
-		return s.ListProcessesPage(ctx, opts, pageCursor)
+		return s.ProcessesPage(ctx, opts, pageCursor)
 	})
 }
 
-// ProcessExit is how a process ended; Reason is empty when the source does not report one.
+// ProcessExit is the exit status of a process.
 type ProcessExit struct {
 	ExitCode int
 	Reason   string
 }
 
-// Wait returns how the process ended, reading it every poll interval until it has exited, or until the context ends.
-// Once the process has exited it reads the output once after its last sequence for the exit code and reason; a handle that has exited skips the polling.
-// When it succeeds, the handle holds the exited state; a failed Wait leaves the handle unchanged.
-// On a process that Cmd.Start bound to a console, Wait first waits for the console to be restored: a read or write error of the console, ErrNoPTY or a connection lost after the retries that ended the binding is its error, and a panic of the console is raised again; an end of Start's context on its own is not an error, and a restore failure of the console joined to it is.
+// Wait polls until the process exits (and any bound console is restored) and returns its ProcessExit.
 func (p *Process) Wait(ctx context.Context) (ProcessExit, error) {
 	if err := p.console.wait(ctx); err != nil {
 		return ProcessExit{}, err
@@ -476,7 +503,7 @@ func (p *Process) Wait(ctx context.Context) (ProcessExit, error) {
 			return ProcessExit{}, err
 		}
 		if resp.status != http.StatusNotModified {
-			read, err := decodeProcessState(resp)
+			read, err := decodeProcessState(resp, p.sandbox.ID())
 			if err != nil {
 				return ProcessExit{}, err
 			}
@@ -519,44 +546,43 @@ func (p *Process) exitFromOutput(ctx context.Context, lastSequence string) (Proc
 
 const outputPageBytes = 512 << 10
 
-// OutputStream is the stream an output chunk came from.
+// OutputStream identifies the stream an output chunk came from.
 type OutputStream string
 
-// The streams of a process.
 const (
 	OutputStreamStdout OutputStream = "stdout"
 	OutputStreamStderr OutputStream = "stderr"
 	OutputStreamPTY    OutputStream = "pty"
 )
 
-// ProcessOutputChunk is a piece of the output of a process; StreamSequence orders the chunks and is the position to resume after.
+// ProcessOutputChunk is one chunk of process output; StreamSequence can be passed to resume after it.
 type ProcessOutputChunk struct {
 	Stream         OutputStream
 	Data           []byte
 	StreamSequence uint64
 }
 
-// ProcessOutput is the output ReadOutput read, where it ends, and how the process ended once its output is complete.
+// ProcessOutput is the output returned by ReadOutput.
 type ProcessOutput struct {
-	// Position is where this output ends: pass it as from to read or follow what comes after.
+	// Position is the last stream sequence returned; pass it as from to read subsequent output.
 	Position uint64
-	// Exited is set when the process has ended and this is all of its output.
+	// Exited is non-nil once the process has exited and all output has been read.
 	Exited *ProcessExit
 
 	chunks []ProcessOutputChunk
 }
 
-// Combined is the data of every chunk joined in the order received, the pty stream of a pseudo-terminal included, in a new slice.
+// Combined returns all chunks joined in the order received.
 func (o ProcessOutput) Combined() []byte {
 	return o.joined(func(OutputStream) bool { return true })
 }
 
-// Stdout is the data of the stdout chunks joined, in a new slice; it is empty on a pseudo-terminal, whose output is the pty stream.
+// Stdout returns the stdout chunks joined (empty for PTY processes, which write to the pty stream).
 func (o ProcessOutput) Stdout() []byte {
 	return o.joined(func(s OutputStream) bool { return s == OutputStreamStdout })
 }
 
-// Stderr is the data of the stderr chunks joined, in a new slice; it is empty on a pseudo-terminal, whose output is the pty stream.
+// Stderr returns the stderr chunks joined (empty for PTY processes, which write to the pty stream).
 func (o ProcessOutput) Stderr() []byte {
 	return o.joined(func(s OutputStream) bool { return s == OutputStreamStderr })
 }
@@ -571,10 +597,8 @@ func (o ProcessOutput) joined(keep func(OutputStream) bool) []byte {
 	return data
 }
 
-// ReadOutput returns the output after the chunk whose stream sequence is from (0 starts from the beginning) that the process has written so far, without waiting for more.
-// It reads pages at once until one holds no new chunk, so a process that writes as fast as the pages are read keeps it reading until the context ends or a read fails; Exited is set when that page reports the exit, and the handle is not changed.
-// Position is the stream sequence of the last chunk returned, or from when none was; a later ReadOutput or FollowOutput from it returns only what is new.
-// Once it holds a position, output that was discarded above it is an error that matches ErrOutputLost; with any error it returns the output read before it.
+// ReadOutput returns the output written after stream sequence from (0 for the beginning) without waiting for more.
+// Returns partial output alongside any error (including ErrOutputLost if retained output was evicted).
 func (p *Process) ReadOutput(ctx context.Context, from uint64) (ProcessOutput, error) {
 	output := ProcessOutput{Position: from}
 	if err := p.sandbox.client.features.require(ctx, "process.get_output"); err != nil {
@@ -650,10 +674,9 @@ func checkRetention(retention *wire.ProcessOutputRetention, position uint64, pos
 	return nil
 }
 
-// Signal is a signal that can be sent to a process.
+// Signal is a signal sent to a process.
 type Signal string
 
-// The signals the API accepts.
 const (
 	SignalTerm Signal = "term"
 	SignalKill Signal = "kill"
@@ -664,7 +687,7 @@ const (
 	SignalUsr2 Signal = "usr2"
 )
 
-// Signal sends a signal to the process; the request takes no Idempotency-Key, so a transport error is not retried.
+// Signal sends a signal to the process.
 func (p *Process) Signal(ctx context.Context, signal Signal) error {
 	body, err := json.Marshal(wire.ProcessSignalRequest{Signal: wire.ProcessSignalName(signal)})
 	if err != nil {

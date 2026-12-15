@@ -10,9 +10,9 @@ import (
 func main() {
 	ctx := context.Background()
 
-	box, _ := sandbox.Create(ctx)
+	box, _ := sandbox.CreateSandbox(ctx)
 	defer box.Delete(ctx)
 
-	out, _ := box.Command("echo", "hello sandboxes!").Exec(ctx)
-	fmt.Printf("%s says %s", box.ID(), out.Stdout)
+	out, _ := box.Command("echo", "hello sandboxes!").Output(ctx)
+	fmt.Printf("%s says %s", box.ID(), out)
 }

@@ -51,7 +51,7 @@ func automaticBindingAPI(composition string, listed ...string) http.HandlerFunc 
 func automaticBindingClient(t *testing.T, features string, handler http.HandlerFunc) (*sandbox.Client, *requestLog) {
 	t.Helper()
 	api, log := newSandboxAPIWithFeatures(t, features, handler)
-	return newClient(t, api, withToken("t"), sandbox.WithPollInterval(0)), log
+	return newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0)), log
 }
 
 func createRequest(t *testing.T, log *requestLog) loggedRequest {
@@ -98,7 +98,7 @@ func TestCreateBindsTheDefaultSecretOfEachDeclaredCredentialOptionalOrRequired(t
 		serviceSecretJSON("sec1", "docker-sbx:github", "github", sandbox.SecretTypeToken),
 		serviceSecretJSON("sec2", "docker-sbx:groq", "groq", sandbox.SecretTypeOAuthRefresh)))
 
-	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithKit("docker.io/acme/agent:1")); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecKit("docker.io/acme/agent:1")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -153,10 +153,10 @@ func TestCreateSkipsADefaultSecretOfATypeTheCredentialDoesNotAccept(t *testing.T
 }
 
 func TestExplicitCredentialBindingTurnsOffTheAutomaticBinding(t *testing.T) {
-	features := strings.Replace(automaticBindingFeaturesJSON, `"mcp","policy_ids"]}`, `"mcp","policy_ids","bindings.credentials.secret"],"secret_types":["token"]}`, 1)
+	features := strings.Replace(automaticBindingFeaturesJSON, `"on_timeout","policy_ids"]}`, `"on_timeout","policy_ids","bindings.credentials.secret"],"secret_types":["token"]}`, 1)
 	for name, option := range map[string]sandbox.SpecOption{
-		"stored secret": sandbox.WithCredential("github", "sec9"),
-		"inline secret": sandbox.WithInlineSecret("github", sandbox.InlineToken("dummy")),
+		"stored secret": sandbox.WithSpecCredential("github", "sec9"),
+		"inline secret": sandbox.WithSpecInlineSecret("github", sandbox.InlineToken("dummy")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, log := automaticBindingClient(t, features, automaticBindingAPI(compositionDeclaring(credentialCapabilityJSON("groq", false, "token")),
@@ -174,14 +174,14 @@ func TestExplicitCredentialBindingTurnsOffTheAutomaticBinding(t *testing.T) {
 	}
 }
 
-func TestWithoutAutomaticBindingSendsNoPreviewAndNoList(t *testing.T) {
+func TestWithoutSpecAutomaticBindingSendsNoPreviewAndNoList(t *testing.T) {
 	for name, create := range map[string]func(*sandbox.Client) error{
 		"beside the spec": func(c *sandbox.Client) error {
-			_, err := c.Sandboxes.Create(context.Background(), sandbox.WithoutAutomaticBinding())
+			_, err := c.Sandboxes.Create(context.Background(), sandbox.WithoutSpecAutomaticBinding())
 			return err
 		},
 		"in the spec": func(c *sandbox.Client) error {
-			_, err := c.Sandboxes.Create(context.Background(), sandbox.NewSpec(sandbox.WithoutAutomaticBinding()))
+			_, err := c.Sandboxes.Create(context.Background(), sandbox.NewSpec(sandbox.WithoutSpecAutomaticBinding()))
 			return err
 		},
 	} {
@@ -332,7 +332,7 @@ func TestCreateRefusedForAnUnlistedInputSendsNoRequest(t *testing.T) {
 	client, log := automaticBindingClient(t, features, automaticBindingAPI(compositionDeclaring(credentialCapabilityJSON("github", false, "token")),
 		serviceSecretJSON("sec1", "docker-sbx:github", "github", sandbox.SecretTypeToken)))
 
-	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithVolume("/data", "vol1"))
+	_, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecVolume("/data", "vol1"))
 
 	if !errors.Is(err, sandbox.ErrNotSupported) || len(log.all()) != 0 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -377,7 +377,7 @@ func TestCreateBindsAServiceDeclaredTwiceOnlyWhenEveryDeclarationAcceptsTheType(
 }
 
 func TestCreateWithOneSpecTwiceSendsItsBindingsOnceEach(t *testing.T) {
-	spec := sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1"))
+	spec := sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1"))
 	client, log := automaticBindingClient(t, automaticBindingFeaturesJSON, automaticBindingAPI(compositionDeclaring(credentialCapabilityJSON("github", false, "token")),
 		serviceSecretJSON("sec1", "docker-sbx:github", "github", sandbox.SecretTypeToken)))
 
@@ -416,7 +416,7 @@ func TestUnreachableFeaturesLeaveTheAutomaticBindingOn(t *testing.T) {
 		serviceSecretJSON("sec1", "docker-sbx:github", "github", sandbox.SecretTypeToken))
 	t.Run("preview succeeds", func(t *testing.T) {
 		api, log := newSandboxAPIWithFeaturesHandler(t, unreachable, ok)
-		client := newClient(t, api, withToken("t"), sandbox.WithPollInterval(0))
+		client := newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0))
 
 		if _, err := client.Sandboxes.Create(context.Background()); err != nil {
 			t.Fatal(err)
@@ -434,7 +434,7 @@ func TestUnreachableFeaturesLeaveTheAutomaticBindingOn(t *testing.T) {
 			}
 			ok(w, r)
 		})
-		client := newClient(t, api, withToken("t"), sandbox.WithPollInterval(0))
+		client := newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0))
 
 		_, err := client.Sandboxes.Create(context.Background())
 
@@ -492,7 +492,7 @@ func TestReplayFromABoundSpecSendsTheSameRequestAfterTheDefaultsChange(t *testin
 	client, log := automaticBindingClient(t, automaticBindingFeaturesJSON, replayableAPI(&listed))
 	ctx := context.Background()
 
-	spec, err := client.Sandboxes.BindDefaultSecrets(ctx, sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1")))
+	spec, err := client.Sandboxes.BindDefaultSecrets(ctx, sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +517,7 @@ func TestReplayFromAnUnboundSpecSendsTheDefaultsOfEachCall(t *testing.T) {
 	var listed atomic.Pointer[string]
 	listed.Store(&first)
 	client, log := automaticBindingClient(t, automaticBindingFeaturesJSON, replayableAPI(&listed))
-	spec := sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1"))
+	spec := sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1"))
 
 	if _, err := client.Sandboxes.Create(context.Background(), spec, sandbox.WithIdempotencyKey("replay-1")); err != nil {
 		t.Fatal(err)
@@ -539,7 +539,7 @@ func TestCreateFromASpecBoundWithoutADefaultPreviewsNothing(t *testing.T) {
 	listed.Store(&none)
 	client, log := automaticBindingClient(t, automaticBindingFeaturesJSON, replayableAPI(&listed))
 
-	spec, err := client.Sandboxes.BindDefaultSecrets(context.Background(), sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1")))
+	spec, err := client.Sandboxes.BindDefaultSecrets(context.Background(), sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,8 +556,8 @@ func TestBindDefaultSecretsReturnsASpecThatBindsOrOptsOutUnchanged(t *testing.T)
 		spec sandbox.SandboxSpec
 		want []sentCredential
 	}{
-		"stored secret": {sandbox.NewSpec(sandbox.WithCredential("github", "sec9")), []sentCredential{{"github", "sec9"}}},
-		"opt-out":       {sandbox.NewSpec(sandbox.WithoutAutomaticBinding()), nil},
+		"stored secret": {sandbox.NewSpec(sandbox.WithSpecCredential("github", "sec9")), []sentCredential{{"github", "sec9"}}},
+		"opt-out":       {sandbox.NewSpec(sandbox.WithoutSpecAutomaticBinding()), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			first := serviceSecretJSON("sec1", "docker-sbx:github", "github", sandbox.SecretTypeToken)
@@ -592,10 +592,10 @@ func TestSpecBoundWhileTheListIsUnservedStaysFinalWhenTheDeploymentStartsServing
 		_, _ = w.Write([]byte(sliceFeaturesJSON))
 	}, automaticBindingAPI(compositionDeclaring(credentialCapabilityJSON("github", false, "token")),
 		serviceSecretJSON("sec1", "docker-sbx:github", "github", sandbox.SecretTypeToken)))
-	client := newClient(t, api, withToken("t"), sandbox.WithPollInterval(0), sandbox.WithFeaturesMaxAge(0))
+	client := newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0), sandbox.WithClientFeaturesMaxAge(0))
 	ctx := context.Background()
 
-	spec, err := client.Sandboxes.BindDefaultSecrets(ctx, sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1")))
+	spec, err := client.Sandboxes.BindDefaultSecrets(ctx, sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1")))
 	if err != nil || len(log.all()) != 0 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
 	}
@@ -612,7 +612,7 @@ func TestSpecBoundWhileTheListIsUnservedStaysFinalWhenTheDeploymentStartsServing
 	}
 	wantNoBindings(t, log)
 
-	if _, err := client.Sandboxes.Create(ctx, sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1"))); err != nil {
+	if _, err := client.Sandboxes.Create(ctx, sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1"))); err != nil {
 		t.Fatal(err)
 	}
 	if got := credentialsOf(t, createRequestsOf(log)[2]); !slices.Equal(got, []sentCredential{{"github", "sec1"}}) {

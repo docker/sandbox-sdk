@@ -21,7 +21,7 @@ import (
 func sandboxClient(t *testing.T, handler http.HandlerFunc, opts ...sandbox.CloudOption) (*sandbox.Client, *requestLog) {
 	t.Helper()
 	api, log := newSandboxAPI(t, handler)
-	return newClient(t, api, withToken("t"), append([]sandbox.CloudOption{sandbox.WithPollInterval(0)}, opts...)...), log
+	return newClient(t, api, withToken("t"), append([]sandbox.CloudOption{sandbox.WithClientPollInterval(0)}, opts...)...), log
 }
 
 func createdAs201(w http.ResponseWriter, r *http.Request) {
@@ -45,29 +45,27 @@ func decodeBody(t *testing.T, body string) map[string]any {
 func TestCreateSendsTheSpec(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
 	spec := sandbox.NewSpec(
-		sandbox.WithKitArgs("docker.io/acme/agent:1", map[string]string{"model": "m1"}),
-		sandbox.WithKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
-		sandbox.WithCredential("github", "sec1"),
-		sandbox.WithVolume("/data", "vol1"),
-		sandbox.WithPolicyIDs("pol1", "pol2"),
-		sandbox.WithMCPServers("notion-remote"),
-		sandbox.WithMCPStatic(),
-		sandbox.WithPlatform("linux", "arm64"),
-		sandbox.WithEnvironment(map[string]string{"A": "1"}),
-		sandbox.WithLabels(map[string]string{"team": "sdk"}),
-		sandbox.WithCPUs(2),
-		sandbox.WithMemoryMiB(4096),
-		sandbox.WithTimeout(30*time.Minute),
-		sandbox.WithOnTimeout(sandbox.OnTimeoutStop),
+		sandbox.WithSpecKitArgs("docker.io/acme/agent:1", map[string]string{"model": "m1"}),
+		sandbox.WithSpecKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
+		sandbox.WithSpecCredential("github", "sec1"),
+		sandbox.WithSpecVolume("/data", "vol1"),
+		sandbox.WithSpecPolicyIDs("pol1", "pol2"),
+		sandbox.WithSpecPlatform("linux", "arm64"),
+		sandbox.WithSpecEnvironment(map[string]string{"A": "1"}),
+		sandbox.WithSpecLabels(map[string]string{"team": "sdk"}),
+		sandbox.WithSpecCPUs(2),
+		sandbox.WithSpecMemoryMiB(4096),
+		sandbox.WithSpecTimeout(30*time.Minute),
+		sandbox.WithSpecOnTimeout(sandbox.OnTimeoutStop),
 	)
 
-	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithDisplayName("demo"), spec); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithCreateDisplayName("demo"), spec); err != nil {
 		t.Fatal(err)
 	}
 
 	want := decodeBody(t, `{"display_name":"demo","kits":[{"ref":"docker.io/acme/agent:1","args":{"model":"m1"}},{"ref":"docker.io/acme/tools:2","args":{"level":"3"}}],`+
 		`"bindings":{"credentials":[{"service":"github","secret_id":"sec1"}],"volumes":[{"path":"/data","volume_id":"vol1"}]},`+
-		`"policy_ids":["pol1","pol2"],"mcp":{"servers":["notion-remote"],"static":true},"platform":{"os":"linux","architecture":"arm64"},"environment":{"A":"1"},"labels":{"team":"sdk"},`+
+		`"policy_ids":["pol1","pol2"],"platform":{"os":"linux","architecture":"arm64"},"environment":{"A":"1"},"labels":{"team":"sdk"},`+
 		`"resources":{"cpus":2,"memory_mib":4096},"timeout_seconds":1800,"on_timeout":"stop"}`)
 	requests := log.all()
 	if !slices.Equal(log.lines(), []string{"POST /v0/sandboxes", "GET /v0/sandboxes/sbx1"}) {
@@ -282,6 +280,62 @@ func TestCreateReturnsAHandleWithTheBindingsOfTheReadAfterIt(t *testing.T) {
 				t.Fatalf("bindings = %+v, want those of the read after the create %+v", got, reportedBindings)
 			}
 		})
+	}
+}
+
+func TestCreateReturnsAHandleWithThePortsAndEndpointOfTheReadAfterIt(t *testing.T) {
+	for name, create := range map[string]http.HandlerFunc{"201": createdAs201, "202": acceptedCreate("succeeded")} {
+		t.Run(name, func(t *testing.T) {
+			client, _ := sandboxClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/v0/sandboxes/sbx1" {
+					writeJSON(w, http.StatusOK, `{"id":"sbx1","status":"running","etag":"e2",`+portsAndEndpointJSON+`,"_info":"A sandbox."}`)
+					return
+				}
+				create(w, r)
+			})
+
+			created, err := client.Sandboxes.Create(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if info := created.Info(); !reflect.DeepEqual(info.Ports, reportedPorts) || !reflect.DeepEqual(info.Endpoint, &reportedEndpoint) {
+				t.Fatalf("ports = %+v, endpoint = %+v; want those of the read after the create", info.Ports, info.Endpoint)
+			}
+		})
+	}
+}
+
+func TestGetOfASandboxWithoutPortsAndEndpointReportsNeither(t *testing.T) {
+	client, _ := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, sandboxJSON("sbx1", "running", "e1"))
+	})
+
+	got, err := client.Sandboxes.Get(context.Background(), "sbx1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info := got.Info(); info.Ports != nil || info.Endpoint != nil {
+		t.Fatalf("ports = %+v, endpoint = %+v; want neither", info.Ports, info.Endpoint)
+	}
+}
+
+func TestMutatingTheReturnedPortsAndEndpointLeavesTheHandleUnchanged(t *testing.T) {
+	client, _ := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, `{"id":"sbx1","status":"running",`+portsAndEndpointJSON+`,"_info":"A sandbox."}`)
+	})
+	got, err := client.Sandboxes.Get(context.Background(), "sbx1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	returned := got.Info()
+
+	returned.Ports[0].URL = "changed"
+	returned.Endpoint.URI = "changed"
+
+	if info := got.Info(); !reflect.DeepEqual(info.Ports, reportedPorts) || !reflect.DeepEqual(info.Endpoint, &reportedEndpoint) {
+		t.Fatalf("ports = %+v, endpoint = %+v; want the values the API reported", info.Ports, info.Endpoint)
 	}
 }
 
@@ -508,7 +562,7 @@ func TestOperationLocationOnTheSameHostIsFollowed(t *testing.T) {
 			})
 			base = api.URL
 
-			_, err := newClient(t, api, withToken("t"), sandbox.WithPollInterval(0)).Sandboxes.Create(context.Background())
+			_, err := newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(0)).Sandboxes.Create(context.Background())
 
 			if err != nil || !slices.Contains(log.lines(), "GET /v0/operations/op1") {
 				t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -529,10 +583,10 @@ func TestUnservedOperationFailsBeforeTheRequest(t *testing.T) {
 }
 
 func TestUnlistedInputFailsBeforeTheRequest(t *testing.T) {
-	features := strings.Replace(sliceFeaturesJSON, `"inputs":["bindings.credentials","bindings.volumes","on_timeout","mcp","policy_ids"]`, `"inputs":[]`, 1)
+	features := strings.Replace(sliceFeaturesJSON, `"inputs":["bindings.credentials","bindings.volumes","on_timeout","policy_ids"]`, `"inputs":[]`, 1)
 	api, log := newSandboxAPIWithFeatures(t, features, createdAs201)
 
-	_, err := newClient(t, api, withToken("t")).Sandboxes.Create(context.Background(), sandbox.WithMCPServers("x"))
+	_, err := newClient(t, api, withToken("t")).Sandboxes.Create(context.Background(), sandbox.WithSpecPolicyIDs("x"))
 
 	if !errors.Is(err, sandbox.ErrNotSupported) || len(log.all()) != 0 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -559,7 +613,7 @@ func TestGetReturnsTheStateOfTheSandbox(t *testing.T) {
 	client, log := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, `{"id":"sbx1","status":"stopped","etag":"e9","display_name":"demo","created_at":"2026-11-19T10:00:00Z",`+
 			`"image_ref":"oci://docker.io/acme/agent:1","kits":[{"ref":"oci://docker.io/acme/agent:1","digest":"sha256:aa","kind":"workload","name":"agent","args":{"repo":"octocat/Hello-World"}}],`+
-			`"labels":{"team":"sdk"},"environment":{"A":"1"},"on_timeout":"stop","_info":"A sandbox."}`)
+			`"labels":{"team":"sdk"},"environment":{"A":"1"},"on_timeout":"stop",`+portsAndEndpointJSON+`,"_info":"A sandbox."}`)
 	})
 
 	got, err := client.Sandboxes.Get(context.Background(), "sbx 1")
@@ -572,6 +626,7 @@ func TestGetReturnsTheStateOfTheSandbox(t *testing.T) {
 		CreatedAt: time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC), ImageRef: "oci://docker.io/acme/agent:1",
 		Kits:        []sandbox.SandboxKit{{Ref: "oci://docker.io/acme/agent:1", Digest: "sha256:aa", Kind: sandbox.KitKindWorkload, Name: "agent", Args: map[string]string{"repo": "octocat/Hello-World"}}},
 		Environment: map[string]string{"A": "1"}, Labels: map[string]string{"team": "sdk"}, OnTimeout: sandbox.OnTimeoutStop,
+		Ports: reportedPorts, Endpoint: &reportedEndpoint,
 	}
 	if !reflect.DeepEqual(got.Info(), want) {
 		t.Fatalf("info = %+v, want %+v", got.Info(), want)
@@ -616,7 +671,7 @@ func TestTransportErrorIsRetriedForAKeyedWrite(t *testing.T) {
 			return
 		}
 		createdAs201(w, r)
-	}, sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Second}))
+	}, sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 2, Delay: time.Millisecond, MaxDelay: time.Second}))
 
 	if _, err := client.Sandboxes.Create(context.Background()); err != nil {
 		t.Fatal(err)
@@ -631,7 +686,7 @@ func TestTransportErrorIsRetriedForAKeyedWrite(t *testing.T) {
 func TestUnreachableFeaturesDoNotBlockTheRequest(t *testing.T) {
 	api, log := newSandboxAPIWithFeaturesHandler(t, serveError(http.StatusInternalServerError, "", errorEnvelope("internal", "")), createdAs201)
 
-	created, err := newClient(t, api, withToken("t")).Sandboxes.Create(context.Background(), sandbox.WithoutAutomaticBinding())
+	created, err := newClient(t, api, withToken("t")).Sandboxes.Create(context.Background(), sandbox.WithoutSpecAutomaticBinding())
 
 	if err != nil || created.ID() != "sbx1" || len(log.all()) != 2 {
 		t.Fatalf("error = %v, requests = %v", err, log.lines())
@@ -649,10 +704,10 @@ func TestRevalidationNoticesAnOperationTheDeploymentStartsServing(t *testing.T) 
 		}
 		_, _ = w.Write([]byte(strings.Replace(sliceFeaturesJSON, `"etag":"rev-1"`, `"etag":"rev-2"`, 1)))
 	}, createdAs201)
-	client := newClient(t, api, withToken("t"), sandbox.WithFeaturesMaxAge(0))
+	client := newClient(t, api, withToken("t"), sandbox.WithClientFeaturesMaxAge(0))
 
-	_, errFirst := client.Sandboxes.Create(context.Background(), sandbox.WithoutAutomaticBinding())
-	_, errSecond := client.Sandboxes.Create(context.Background(), sandbox.WithoutAutomaticBinding())
+	_, errFirst := client.Sandboxes.Create(context.Background(), sandbox.WithoutSpecAutomaticBinding())
+	_, errSecond := client.Sandboxes.Create(context.Background(), sandbox.WithoutSpecAutomaticBinding())
 
 	featureRequests := log.featuresRequestLog()
 	if !errors.Is(errFirst, sandbox.ErrNotSupported) || errSecond != nil || len(featureRequests) != 3 || featureRequests[1].header.Get("If-None-Match") != `"rev-1"` {
@@ -661,7 +716,7 @@ func TestRevalidationNoticesAnOperationTheDeploymentStartsServing(t *testing.T) 
 }
 
 func TestDeleteDoesNotReadFeatures(t *testing.T) {
-	client, log := sandboxClient(t, handleServer(nil), sandbox.WithFeaturesMaxAge(0))
+	client, log := sandboxClient(t, handleServer(nil), sandbox.WithClientFeaturesMaxAge(0))
 	created, err := client.Sandboxes.Create(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -682,7 +737,7 @@ func TestSpecIsUnchangedWhenTheCallerMutatesAMapItPassed(t *testing.T) {
 	env := map[string]string{"A": "1"}
 	labels := map[string]string{"team": "sdk"}
 	args := map[string]string{"model": "m1"}
-	spec := sandbox.NewSpec(sandbox.WithKitArgs("docker.io/acme/agent:1", args), sandbox.WithEnvironment(env), sandbox.WithLabels(labels))
+	spec := sandbox.NewSpec(sandbox.WithSpecKitArgs("docker.io/acme/agent:1", args), sandbox.WithSpecEnvironment(env), sandbox.WithSpecLabels(labels))
 
 	env["A"], labels["team"], args["model"] = "changed", "changed", "changed"
 	if _, err := client.Sandboxes.Create(context.Background(), spec); err != nil {
@@ -698,7 +753,7 @@ func TestSpecIsUnchangedWhenTheCallerMutatesAMapItPassed(t *testing.T) {
 func TestSecondsOfAHugeTimeoutAreClamped(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
 
-	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithTimeout(time.Duration(1<<62)), sandbox.WithIdempotencyKey("k")); err != nil {
+	if _, err := client.Sandboxes.Create(context.Background(), sandbox.WithSpecTimeout(time.Duration(1<<62)), sandbox.WithIdempotencyKey("k")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -722,9 +777,9 @@ func TestCreateSendsTheKitsInTheOrderGivenWithTheirArgs(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
 
 	_, err := client.Sandboxes.Create(context.Background(),
-		sandbox.WithKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
-		sandbox.WithKit("docker.io/acme/agent:1"),
-		sandbox.WithKit("docker.io/acme/extra:1"))
+		sandbox.WithSpecKitArgs("docker.io/acme/tools:2", map[string]string{"level": "3"}),
+		sandbox.WithSpecKit("docker.io/acme/agent:1"),
+		sandbox.WithSpecKit("docker.io/acme/extra:1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -753,10 +808,10 @@ func TestCreateSendsTheDisplayNameOnlyWhenNotEmpty(t *testing.T) {
 		want string
 	}{
 		"no option sends none":                 {nil, `{}`},
-		"a name is sent":                       {[]sandbox.CreateOption{sandbox.WithDisplayName("demo")}, `{"display_name":"demo"}`},
-		"an empty name sends none":             {[]sandbox.CreateOption{sandbox.WithDisplayName("")}, `{}`},
-		"a later name replaces an earlier one": {[]sandbox.CreateOption{sandbox.WithDisplayName("first"), sandbox.WithDisplayName("second")}, `{"display_name":"second"}`},
-		"a later empty name clears an earlier": {[]sandbox.CreateOption{sandbox.WithDisplayName("first"), sandbox.WithDisplayName("")}, `{}`},
+		"a name is sent":                       {[]sandbox.CreateOption{sandbox.WithCreateDisplayName("demo")}, `{"display_name":"demo"}`},
+		"an empty name sends none":             {[]sandbox.CreateOption{sandbox.WithCreateDisplayName("")}, `{}`},
+		"a later name replaces an earlier one": {[]sandbox.CreateOption{sandbox.WithCreateDisplayName("first"), sandbox.WithCreateDisplayName("second")}, `{"display_name":"second"}`},
+		"a later empty name clears an earlier": {[]sandbox.CreateOption{sandbox.WithCreateDisplayName("first"), sandbox.WithCreateDisplayName("")}, `{}`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -775,10 +830,10 @@ func TestCreateSendsTheDisplayNameOnlyWhenNotEmpty(t *testing.T) {
 
 func TestOptionsBesideASpecApplyOnTopOfItAndLeaveItUnchanged(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
-	spec := sandbox.NewSpec(sandbox.WithKit("docker.io/acme/agent:1"), sandbox.WithLabels(map[string]string{"team": "sdk"}))
+	spec := sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/agent:1"), sandbox.WithSpecLabels(map[string]string{"team": "sdk"}))
 
 	_, errWithMore := client.Sandboxes.Create(context.Background(),
-		sandbox.WithLabels(map[string]string{"run": "1"}), spec, sandbox.WithKit("docker.io/acme/tools:2"))
+		sandbox.WithSpecLabels(map[string]string{"run": "1"}), spec, sandbox.WithSpecKit("docker.io/acme/tools:2"))
 	_, errAlone := client.Sandboxes.Create(context.Background(), spec)
 
 	withMore := decodeBody(t, `{"kits":[{"ref":"docker.io/acme/agent:1"},{"ref":"docker.io/acme/tools:2"}],"labels":{"team":"sdk","run":"1"}}`)
@@ -791,13 +846,13 @@ func TestOptionsBesideASpecApplyOnTopOfItAndLeaveItUnchanged(t *testing.T) {
 
 func TestConcurrentCreatesAddingAKitToOneSpecSendTheirOwnKits(t *testing.T) {
 	client, log := sandboxClient(t, createdAs201)
-	spec := sandbox.NewSpec(sandbox.WithKit("docker.io/acme/a:1"), sandbox.WithKit("docker.io/acme/b:1"), sandbox.WithKit("docker.io/acme/c:1"))
+	spec := sandbox.NewSpec(sandbox.WithSpecKit("docker.io/acme/a:1"), sandbox.WithSpecKit("docker.io/acme/b:1"), sandbox.WithSpecKit("docker.io/acme/c:1"))
 	refs := []string{"docker.io/acme/x:1", "docker.io/acme/y:1"}
 
 	var wg sync.WaitGroup
 	for _, ref := range refs {
 		wg.Go(func() {
-			if _, err := client.Sandboxes.Create(context.Background(), spec, sandbox.WithKit(ref)); err != nil {
+			if _, err := client.Sandboxes.Create(context.Background(), spec, sandbox.WithSpecKit(ref)); err != nil {
 				t.Error(err)
 			}
 		})
@@ -827,11 +882,11 @@ func TestCreateWithTwoSpecsIsRefusedBeforeTheRequest(t *testing.T) {
 
 func TestProcessAndClientOptionsAreNotCreateOptions(t *testing.T) {
 	options := map[string]any{
-		"WithLabel":        sandbox.WithLabel("x"),
-		"WithTag":          sandbox.WithTag("s"),
-		"WithPTY":          sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 1, Cols: 1}),
-		"WithPollInterval": sandbox.WithPollInterval(time.Second),
-		"ResumeFrom":       sandbox.ResumeFrom(1),
+		"WithProcessLabel":       sandbox.WithProcessLabel("x"),
+		"WithProcessTag":         sandbox.WithProcessTag("s"),
+		"WithProcessPTY":         sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 1, Cols: 1}),
+		"WithClientPollInterval": sandbox.WithClientPollInterval(time.Second),
+		"WithAttachResumeFrom":   sandbox.WithAttachResumeFrom(1),
 	}
 	for name, option := range options {
 		t.Run(name, func(t *testing.T) {
@@ -936,7 +991,7 @@ func TestDeleteByIDSendsNoIfMatchUnderConcurrencyChecks(t *testing.T) {
 	}
 	for name, deleteByID := range deletesByID {
 		t.Run(name, func(t *testing.T) {
-			client, log := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }, sandbox.WithConcurrencyChecks())
+			client, log := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }, sandbox.WithClientConcurrencyChecks())
 
 			if err := deleteByID(client); err != nil {
 				t.Fatal(err)
@@ -950,7 +1005,7 @@ func TestDeleteByIDSendsNoIfMatchUnderConcurrencyChecks(t *testing.T) {
 }
 
 func TestCreateCleanupSendsNoIfMatchUnderConcurrencyChecks(t *testing.T) {
-	client, log := sandboxClient(t, acceptedCreate("failed"), sandbox.WithConcurrencyChecks())
+	client, log := sandboxClient(t, acceptedCreate("failed"), sandbox.WithClientConcurrencyChecks())
 
 	_, _ = client.Sandboxes.Create(context.Background())
 
@@ -964,6 +1019,16 @@ func TestCreateCleanupSendsNoIfMatchUnderConcurrencyChecks(t *testing.T) {
 		t.Fatalf("deletes = %+v", deletes)
 	}
 }
+
+const portsAndEndpointJSON = `"ports":[{"sandbox_port":8080,"protocol":"tcp","url":"https://8080.sbx1.example"},{"sandbox_port":9000}],` +
+	`"endpoint":{"uri":"https://sbx1.example","protocol":"http","api_version":"v1","sandbox_id":"sbx1","audience":"sbx1-audience"}`
+
+var reportedPorts = []sandbox.SandboxPort{
+	{Number: 8080, Protocol: sandbox.PortProtocolTCP, URL: "https://8080.sbx1.example"},
+	{Number: 9000},
+}
+
+var reportedEndpoint = sandbox.SandboxEndpoint{URI: "https://sbx1.example", Protocol: "http", APIVersion: "v1", SandboxID: "sbx1", Audience: "sbx1-audience"}
 
 const bindingsJSON = `{"credentials":[{"service":"github","secret_id":"sec1","outcome":"bound","declared_by":"oci://docker.io/acme/agent:1"},` +
 	`{"service":"stripe","outcome":"skipped","declared_by":"oci://docker.io/acme/tools:2"}],` +

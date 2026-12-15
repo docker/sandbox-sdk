@@ -27,26 +27,23 @@ func readKeepingCtrlZ(read func([]byte) (int, error), isConsole bool, p []byte) 
 	return n, err
 }
 
-// ErrNoPTY matches the error of AttachConsole on a process without a pseudo-terminal, and of running a kit command that needs one without it.
+// ErrNoPTY is returned when a PTY is required but the process does not have one.
 var ErrNoPTY = errors.New("sandbox: the process has no pseudo-terminal")
 
-// Console is a terminal that AttachConsole binds to a process: what Read returns is sent as stdin, and the output is written to it.
-// The SDK reads a Console other than CurrentConsole() only while an AttachConsole runs on it, one Read at a time. Input read but not yet sent when AttachConsole returns, the result of the Read still in flight included, goes to the next AttachConsole on the same console if one runs when that Read returns, and is dropped otherwise: input that arrives while no AttachConsole runs may be lost.
-// Read must return, with an error, once the console is closed; the SDK then keeps nothing for the console. A panic of a Read that returns while no AttachConsole runs is not recovered.
-// A Console must be comparable, such as a pointer or a struct of comparable fields, since the next AttachConsole on the same console takes the result of the Read still in flight: consoles are matched by equality, so two equal Console values are one console.
+// Console is a terminal bound to a process by AttachConsole or Cmd.Console.
+// Implementations must be comparable; Read must return an error once closed.
 type Console interface {
 	io.Reader
 	io.Writer
-	// Size is the current size of the terminal.
 	Size() ProcessTerminalSize
-	// MakeRaw puts the terminal in raw mode, so that every key, Ctrl-C included, goes to the process; restore undoes it.
+	// MakeRaw puts the terminal into raw mode and returns a restore function.
 	MakeRaw() (restore func() error, err error)
-	// Resizes sends the new size each time the terminal is resized, until ctx ends.
+	// Resizes sends updated sizes until ctx ends.
 	Resizes(ctx context.Context) <-chan ProcessTerminalSize
 }
 
-// CurrentConsole is the terminal of the calling process, the same Console on every call: standard input and output, with the size of standard output, 24 rows and 80 columns when that is not a terminal.
-// Once it has been attached, the SDK reads standard input for the life of the program and hands what it reads to the next AttachConsole: the program must not read os.Stdin itself after that.
+// CurrentConsole returns the calling process's terminal (os.Stdin/os.Stdout; defaults to 24x80 when not a TTY).
+// Once attached, do not read os.Stdin directly.
 func CurrentConsole() Console { return currentConsole{} }
 
 type currentConsole struct{}
@@ -83,12 +80,8 @@ func currentTerminalSize() ProcessTerminalSize {
 	return ProcessTerminalSize{Rows: rows, Cols: cols}
 }
 
-// AttachConsole binds the console to a process started with WithPTY until the process exits, and returns its ProcessExit.
-// It attaches as Attach does, puts the console in raw mode, sends its size, its resizes and its input (close_stdin at the end of the input), writes the output to it, and restores it before returning or panicking.
-// The API does not say whether a process has a pseudo-terminal: when the first output chunk is on stdout or stderr, AttachConsole restores the console and returns ErrNoPTY; a process that writes nothing is waited on in raw mode.
-// The SDK reads the console as Console describes: do not read it yourself once it has been attached.
-// A Console that is not comparable is refused before attaching. A panic of the console's Read while AttachConsole runs is raised again in the caller's goroutine.
-// On a handle whose console Cmd.Start still binds, it is refused before attaching with an error matching ErrInvalidArgument; another handle on the same process is not checked.
+// AttachConsole binds console in raw mode to a PTY process until it exits, restoring the console before returning.
+// Returns ErrNoPTY if the process produces non-PTY output.
 func (p *Process) AttachConsole(ctx context.Context, console Console, opts ...AttachOption) (exit ProcessExit, err error) {
 	if p.console.running() {
 		return ProcessExit{}, fmt.Errorf("%w: Process.AttachConsole: the console that Cmd.Start bound to process %s is still attached", ErrInvalidArgument, p.id)

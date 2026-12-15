@@ -167,7 +167,7 @@ func TestVolumesListSendsFilterOrderAndLimitAndFollowsTheCursor(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, `{"volumes":[`+volumeJSON("vol2", "cache", "e2")+`],"total_count":2,"_info":"Volumes."}`)
 	})
-	opts := sandbox.VolumeListOptions{DisplayName: "cache", OrderBy: sandbox.VolumeOrderIDAsc, Limit: 1}
+	opts := sandbox.ListVolumesOptions{DisplayName: "cache", OrderBy: sandbox.VolumeOrderIDAsc, Limit: 1}
 
 	var ids []string
 	for volume, err := range client.Volumes.List(context.Background(), opts) {
@@ -194,7 +194,7 @@ func TestVolumesListPageReturnsTheCursorTotalAndItems(t *testing.T) {
 		writeJSON(w, http.StatusOK, `{"volumes":[`+volumeJSON("vol1", "cache", "e1")+`],"next_page_cursor":"c2","total_count":2,"_info":"Volumes."}`)
 	})
 
-	page, err := client.Volumes.ListPage(context.Background(), sandbox.VolumeListOptions{}, "")
+	page, err := client.Volumes.ListPage(context.Background(), sandbox.ListVolumesOptions{}, "")
 
 	if err != nil || page.NextPageCursor != "c2" || page.TotalCount != 2 || len(page.Items) != 1 || page.Items[0].Info().ETag != "e1" {
 		t.Fatalf("page = %+v, err = %v", page, err)
@@ -204,7 +204,7 @@ func TestVolumesListPageReturnsTheCursorTotalAndItems(t *testing.T) {
 func TestVolumesListRefusesAFilterValueWithAComma(t *testing.T) {
 	client, log := volumesClient(t, volumesFeaturesJSON, serveVolume("cache", "e1"))
 
-	_, err := client.Volumes.ListPage(context.Background(), sandbox.VolumeListOptions{DisplayName: "a,b"}, "")
+	_, err := client.Volumes.ListPage(context.Background(), sandbox.ListVolumesOptions{DisplayName: "a,b"}, "")
 
 	if err == nil || !strings.Contains(err.Error(), "comma") || len(log.all()) != 0 {
 		t.Fatalf("err = %v, requests = %v", err, log.lines())
@@ -286,7 +286,7 @@ func TestVolumeUpdateAndDeleteSendIfMatchUnderConcurrencyChecks(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	volume, err := client.Volumes.Get(context.Background(), "vol1")
 	if err != nil {
 		t.Fatal(err)
@@ -309,7 +309,7 @@ func TestVolumeUpdateAndDeleteSendIfMatchUnderConcurrencyChecks(t *testing.T) {
 }
 
 func TestVolumeUpdateUnderConcurrencyChecksRefusesAHandleWithoutAnETag(t *testing.T) {
-	client, log := volumesClient(t, volumesFeaturesJSON, serveVolume("cache", ""), sandbox.WithConcurrencyChecks())
+	client, log := volumesClient(t, volumesFeaturesJSON, serveVolume("cache", ""), sandbox.WithClientConcurrencyChecks())
 	volume, err := client.Volumes.Get(context.Background(), "vol1")
 	if err != nil {
 		t.Fatal(err)
@@ -329,7 +329,7 @@ func TestVolumeUpdateWithAStaleETagMatchesErrFailedPrecondition(t *testing.T) {
 			return
 		}
 		writeJSON(w, http.StatusPreconditionFailed, errorEnvelope("failed_precondition", ""))
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	volume, err := client.Volumes.Get(context.Background(), "vol1")
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +365,7 @@ func TestVolumeDeleteTreatsAGoneVolumeAsDeleted(t *testing.T) {
 }
 
 func TestVolumesDeleteByIDNeverSendsIfMatch(t *testing.T) {
-	client, log := volumesClient(t, volumesFeaturesJSON, serveVolume("cache", "e1"), sandbox.WithConcurrencyChecks())
+	client, log := volumesClient(t, volumesFeaturesJSON, serveVolume("cache", "e1"), sandbox.WithClientConcurrencyChecks())
 
 	if err := client.Volumes.Delete(context.Background(), "vol1"); err != nil {
 		t.Fatal(err)
@@ -390,7 +390,7 @@ func TestVolumeCallsAreRefusedWhereTheActionIsNotServed(t *testing.T) {
 	calls := map[string]func() error{
 		"create": func() error { _, err := none.Volumes.Create(ctx, "cache"); return err },
 		"get":    func() error { _, err := none.Volumes.Get(ctx, "vol1"); return err },
-		"list":   func() error { _, err := none.Volumes.ListPage(ctx, sandbox.VolumeListOptions{}, ""); return err },
+		"list":   func() error { _, err := none.Volumes.ListPage(ctx, sandbox.ListVolumesOptions{}, ""); return err },
 		"delete": func() error { return none.Volumes.Delete(ctx, "vol1") },
 	}
 	for name, call := range calls {

@@ -16,34 +16,29 @@ const (
 	operationsPathPrefix = "/v0/operations/"
 )
 
-// OperationStatus is the progress of an operation.
 type OperationStatus string
 
-// The statuses an operation has.
 const (
 	OperationStatusRunning   OperationStatus = "running"
 	OperationStatusSucceeded OperationStatus = "succeeded"
 	OperationStatusFailed    OperationStatus = "failed"
 )
 
-// Failure says why a resource or an operation failed.
 type Failure struct {
 	Reason  string
 	Message string
 }
 
-// OperationState is what the SDK last knew of an operation.
 type OperationState struct {
-	ID       string
-	Kind     string
-	Resource string
-	Status   OperationStatus
-	// Superseded is true when a later mutation replaced the operation; its status is then failed.
+	ID         string
+	Kind       string
+	Resource   string
+	Status     OperationStatus
 	Superseded bool
 	Failure    *Failure
 }
 
-// OperationError is the error of an operation that ended in failure; it matches ErrOperationFailed.
+// OperationError is returned when an operation fails; matches ErrOperationFailed.
 type OperationError struct{ State OperationState }
 
 func (e *OperationError) Error() string {
@@ -54,10 +49,9 @@ func (e *OperationError) Error() string {
 	return fmt.Sprintf("sandbox: operation %s (%s) failed: %s: %s", e.State.ID, e.State.Kind, reason, message)
 }
 
-// Is matches ErrOperationFailed.
 func (e *OperationError) Is(target error) bool { return target == ErrOperationFailed }
 
-// Operation is a mutation sent to the API; Wait blocks until it is done and returns the result of the mutation.
+// Operation represents an asynchronous API mutation.
 type Operation[T any] struct {
 	poll       func(ctx context.Context) (OperationState, error)
 	interval   time.Duration
@@ -85,10 +79,9 @@ func returning[T any](value T) func(context.Context) (T, error) {
 	return func(context.Context) (T, error) { return value, nil }
 }
 
-// ResourceID is the id of the resource the operation acts on, known from the start.
 func (o *Operation[T]) ResourceID() string { return o.resourceID }
 
-// State is the last known state of the operation; it moves only while Wait runs.
+// State returns the last known state (updated while Wait runs).
 func (o *Operation[T]) State() OperationState {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -136,8 +129,8 @@ func (o *Operation[T]) memoizedResult(ctx context.Context) (T, error) {
 	return o.value, nil
 }
 
-// Wait polls the operation until it is done, every poll interval, or until the context ends, which leaves the operation to wait on again.
-// Every Wait returns the same result; a failed operation is an *OperationError.
+// Wait polls until the operation completes or ctx ends.
+// A failed operation returns *OperationError.
 func (o *Operation[T]) Wait(ctx context.Context) (T, error) {
 	var zero T
 	for {

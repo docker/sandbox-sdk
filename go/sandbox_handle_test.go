@@ -56,8 +56,8 @@ func lastRequest(log *requestLog) loggedRequest {
 	return requests[len(requests)-1]
 }
 
-func TestUpdateWithConcurrencyChecksSendsIfMatchFromTheHandle(t *testing.T) {
-	created, log := createHandle(t, nil, sandbox.WithConcurrencyChecks())
+func TestUpdateWithClientConcurrencyChecksSendsIfMatchFromTheHandle(t *testing.T) {
+	created, log := createHandle(t, nil, sandbox.WithClientConcurrencyChecks())
 
 	if err := created.Update(context.Background(), sandbox.SandboxPatch{DisplayName: "renamed"}); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestUpdateWithConcurrencyChecksSendsIfMatchFromTheHandle(t *testing.T) {
 func TestUpdateWithStaleETagIsAPreconditionFailure(t *testing.T) {
 	created, _ := createHandle(t, func(w http.ResponseWriter, r *http.Request) {
 		serveError(http.StatusPreconditionFailed, "", errorEnvelope("failed_precondition", ""))(w, r)
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 
 	err := created.Update(context.Background(), sandbox.SandboxPatch{DisplayName: "renamed"})
 
@@ -186,7 +186,7 @@ func TestStopWaitsForTheOperationAndUpdatesTheHandle(t *testing.T) {
 }
 
 func TestRenewTimeoutSendsNeitherIdempotencyKeyNorIfMatchUnderConcurrencyChecks(t *testing.T) {
-	created, log := createHandle(t, nil, sandbox.WithConcurrencyChecks())
+	created, log := createHandle(t, nil, sandbox.WithClientConcurrencyChecks())
 
 	if err := created.RenewTimeout(context.Background(), 10*time.Minute); err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestTransportErrorIsNotRetriedForAWriteWithoutIdempotencyKey(t *testing.T) 
 			return
 		}
 		createdAs201(w, r)
-	}, sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: time.Second}))
+	}, sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, Delay: time.Millisecond, MaxDelay: time.Second}))
 	created, err := client.Sandboxes.Create(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -476,7 +476,7 @@ func TestConcurrencyChecksUseTheETagOfTheCurrentState(t *testing.T) {
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
-			created, log := createHandle(t, nil, sandbox.WithConcurrencyChecks())
+			created, log := createHandle(t, nil, sandbox.WithClientConcurrencyChecks())
 			if err := created.Refresh(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -506,7 +506,7 @@ func TestSecondUpdateUnderConcurrencyChecksSendsTheETagOfTheFirstAnswer(t *testi
 	var patches atomic.Int32
 	created, log := createHandle(t, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, sandboxJSON("sbx1", "running", fmt.Sprintf("e%d", patches.Add(1)+1)))
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	ctx := context.Background()
 
 	for _, name := range []string{"first", "second"} {
@@ -532,7 +532,7 @@ func TestStopAfterStartUnderConcurrencyChecksSendsTheETagOfTheStartedSandbox(t *
 		default:
 			writeJSON(w, http.StatusOK, sandboxJSON("sbx1", "running", "e3"))
 		}
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	ctx := context.Background()
 
 	if err := created.Start(ctx); err != nil {
@@ -662,7 +662,7 @@ func TestRefreshOfAListedHandleReadsTheFullState(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, `{"id":"a","status":"running","etag":"ea","labels":{"team":"sdk"},"_info":"A sandbox."}`)
 	})
-	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.SandboxListOptions{}, "")
+	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.ListSandboxesOptions{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,6 +675,70 @@ func TestRefreshOfAListedHandleReadsTheFullState(t *testing.T) {
 
 	if partial.Labels != nil || listed.Info().Labels["team"] != "sdk" {
 		t.Fatalf("labels before Refresh = %v, after = %v", partial.Labels, listed.Info().Labels)
+	}
+}
+
+func TestListedHandleIsPartialUntilRefreshed(t *testing.T) {
+	client, _ := sandboxClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v0/sandboxes" {
+			listPages(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, sandboxJSON("a", "running", "ea"))
+	})
+	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.ListSandboxesOptions{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := page.Items[0]
+	beforeRefresh := listed.Info().Partial
+
+	if err := listed.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if !beforeRefresh || listed.Info().Partial {
+		t.Fatalf("Partial before Refresh = %t, after = %t; want true then false", beforeRefresh, listed.Info().Partial)
+	}
+}
+
+func TestSandboxReadByGetIsNotPartial(t *testing.T) {
+	client, _ := sandboxClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, sandboxJSON("sbx1", "running", "e1"))
+	})
+
+	got, err := client.Sandboxes.Get(context.Background(), "sbx1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Info().Partial {
+		t.Fatal("Partial = true, want false")
+	}
+}
+
+func TestRefreshOfAListedHandleReadsItsPortsAndEndpoint(t *testing.T) {
+	client, _ := sandboxClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v0/sandboxes" {
+			listPages(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, `{"id":"a","status":"running","etag":"ea",`+portsAndEndpointJSON+`,"_info":"A sandbox."}`)
+	})
+	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.ListSandboxesOptions{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := page.Items[0]
+	partial := listed.Info()
+
+	if err := listed.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	refreshed := listed.Info()
+	if partial.Ports != nil || partial.Endpoint != nil || !reflect.DeepEqual(refreshed.Ports, reportedPorts) || !reflect.DeepEqual(refreshed.Endpoint, &reportedEndpoint) {
+		t.Fatalf("before Refresh: ports %+v, endpoint %+v; after: ports %+v, endpoint %+v", partial.Ports, partial.Endpoint, refreshed.Ports, refreshed.Endpoint)
 	}
 }
 
@@ -765,7 +829,7 @@ func handleWithoutETag(t *testing.T, opts ...sandbox.CloudOption) (*sandbox.Sand
 			writeJSON(w, http.StatusOK, sandboxJSON("b", "running", "eb"))
 		}
 	}, opts...)
-	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.SandboxListOptions{}, "")
+	page, err := client.Sandboxes.ListPage(context.Background(), sandbox.ListSandboxesOptions{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -817,7 +881,7 @@ func TestNoCallSendsIfMatchWithoutConcurrencyChecks(t *testing.T) {
 func TestConcurrencyChecksSendTheHandlesETag(t *testing.T) {
 	for name, call := range conditionalCalls() {
 		t.Run(name, func(t *testing.T) {
-			created, log := createHandle(t, nil, sandbox.WithConcurrencyChecks())
+			created, log := createHandle(t, nil, sandbox.WithClientConcurrencyChecks())
 
 			if err := call(created); err != nil {
 				t.Fatal(err)
@@ -833,7 +897,7 @@ func TestConcurrencyChecksSendTheHandlesETag(t *testing.T) {
 func TestStaleETagUnderConcurrencyChecksIsAPreconditionFailure(t *testing.T) {
 	for name, call := range conditionalCalls() {
 		t.Run(name, func(t *testing.T) {
-			created, log := createHandle(t, serveError(http.StatusPreconditionFailed, "", errorEnvelope("failed_precondition", "")), sandbox.WithConcurrencyChecks())
+			created, log := createHandle(t, serveError(http.StatusPreconditionFailed, "", errorEnvelope("failed_precondition", "")), sandbox.WithClientConcurrencyChecks())
 			before := created.Info()
 			sent := len(log.all())
 
@@ -849,7 +913,7 @@ func TestStaleETagUnderConcurrencyChecksIsAPreconditionFailure(t *testing.T) {
 func TestHandleWithoutAnETagUnderConcurrencyChecksIsRefusedBeforeTheRequest(t *testing.T) {
 	for name, call := range conditionalCalls() {
 		t.Run(name, func(t *testing.T) {
-			withoutETag, log := handleWithoutETag(t, sandbox.WithConcurrencyChecks())
+			withoutETag, log := handleWithoutETag(t, sandbox.WithClientConcurrencyChecks())
 			before, featureReads := len(log.all()), log.featureHits()
 
 			err := call(withoutETag)

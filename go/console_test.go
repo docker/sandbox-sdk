@@ -195,10 +195,12 @@ func (c *signallingConsole) Read(p []byte) (int, error) {
 func exitOnceReading(t *testing.T, reading <-chan struct{}) http.HandlerFunc {
 	return acceptInteract(t, func(f *fakeInteract) {
 		f.attach()
+		ctx, cancel := f.safetyContext()
+		defer cancel()
 		select {
 		case <-reading:
 			f.exited(0, "")
-		case <-f.ctx.Done():
+		case <-ctx.Done():
 		}
 	})
 }

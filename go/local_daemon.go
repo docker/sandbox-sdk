@@ -22,7 +22,7 @@ const (
 	daemonSocketName = "sandboxd.sock"
 )
 
-// NewLocalClient builds a client of the local sandbox daemon at the address WithSocketPath names, else the default instance's socket or, on Windows, named pipe, computed when the client is built; it sends no credentials.
+// NewLocalClient builds a client for the local sandbox daemon.
 func NewLocalClient(opts ...LocalOption) (*Client, error) {
 	o := newLocalOptions(opts)
 	address, err := localDaemonAddress(o, currentLocalHost())
@@ -49,7 +49,7 @@ const defaultPipePath = `\\.\pipe\docker_kaname_sandboxd`
 
 func localDaemonAddress(o options, host localHost) (string, error) {
 	if o.hasSocketPath {
-		return requireDaemonAddress(host.goos, o.socketPath, "WithSocketPath")
+		return requireDaemonAddress(host.goos, o.socketPath, "WithLocalSocketPath")
 	}
 	if host.goos == "windows" {
 		return defaultPipePath, nil
@@ -64,7 +64,7 @@ func localDaemonAddress(o options, host localHost) (string, error) {
 // defaultSocketPath is the socket of the daemon's default instance, computed as the daemon computes it: sandboxd.sock in the state directory when that path fits a Unix socket, else in the short symlink to the state directory the daemon creates, ~/.sbx/run/d or, when that is too long for its sockets, /tmp/sboxd-<uid>-<app>.
 func defaultSocketPath(goos, home string, uid int, getenv func(string) string) (string, error) {
 	if home == "" {
-		return "", errors.New("sandbox: the local daemon's default socket needs a home directory (HOME); pass WithSocketPath")
+		return "", errors.New("sandbox: the local daemon's default socket needs a home directory (HOME); pass WithLocalSocketPath")
 	}
 	socket := path.Join(stateDir(goos, home, getenv), daemonSocketName)
 	if len(socket) <= maxSocketPathBytes(goos) {
@@ -146,9 +146,6 @@ func requireDaemonAddress(goos, address, what string) (string, error) {
 	if isNamedPipe(address) {
 		return "", fmt.Errorf("sandbox: %s %q is a named pipe; on %s the daemon listens on a Unix socket; pass its absolute path", what, address, operatingSystemName(goos))
 	}
-	if goos != "linux" && goos != "darwin" {
-		return "", fmt.Errorf("sandbox: %s %q: on %s the SDK cannot read the UID a local daemon runs as, so it does not connect to one", what, address, goos)
-	}
 	if !path.IsAbs(address) {
 		return "", fmt.Errorf("sandbox: %s %q must be the absolute path of a Unix socket", what, address)
 	}
@@ -158,51 +155,17 @@ func requireDaemonAddress(goos, address, what string) (string, error) {
 const localDaemonDialTimeout = 30 * time.Second
 
 func daemonNotRunning(address string, err error) error {
-	return fmt.Errorf("the local daemon is not running at %s: %w", address, err)
+	return fmt.Errorf("the local daemon is not running at %s (start it or pass WithLocalSocketPath): %w", address, err)
 }
 
-// untrustedDaemonError is a local daemon not served, or not shown to be served, by the caller's user: its connection was closed before anything was sent, and the call is not retried.
-type untrustedDaemonError struct{ err error }
-
-func (e *untrustedDaemonError) Error() string { return e.err.Error() }
-func (e *untrustedDaemonError) Unwrap() error { return e.err }
-
-func servedByAnotherUser(address, reason string) error {
-	return &untrustedDaemonError{fmt.Errorf("the local daemon at %s is served by another user: %s", address, reason)}
+func daemonConnectError(address string, err error) error {
+	return fmt.Errorf("could not connect to the local daemon at %s: %w", address, err)
 }
 
-func couldNotVerify(address string, err error) error {
-	return &untrustedDaemonError{fmt.Errorf("the local daemon at %s could not be verified: %w", address, err)}
-}
-
-func verifyPipeServerIdentity(pipe, caller string, owner, serverUser func() (string, error)) error {
-	pipeOwner, err := owner()
-	if err != nil {
-		return couldNotVerify(pipe, fmt.Errorf("read pipe owner: %w", err))
-	}
-	if pipeOwner == "" {
-		return couldNotVerify(pipe, errors.New("pipe owner unavailable"))
-	}
-	if pipeOwner != caller {
-		return servedByAnotherUser(pipe, "pipe owner is not the calling user")
-	}
-	server, err := serverUser()
-	if err != nil {
-		return couldNotVerify(pipe, fmt.Errorf("read server process user: %w", err))
-	}
-	if server == "" {
-		return couldNotVerify(pipe, errors.New("server process user unavailable"))
-	}
-	if server != caller {
-		return servedByAnotherUser(pipe, "server process is not the calling user")
-	}
-	return nil
-}
-
-func localDaemonTransport(address string, daemonUID func() int) *http.Transport {
+func localDaemonTransport(address string) *http.Transport {
 	return &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialLocalDaemon(ctx, address, daemonUID)
+			return dialLocalDaemon(ctx, address)
 		},
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,

@@ -164,6 +164,22 @@ func TestFollowOutputCloseEndsABlockedRead(t *testing.T) {
 	}
 }
 
+func TestFollowOutputCloseWhileTheHandshakeIsPendingEndsABlockedRead(t *testing.T) {
+	handshake, dialing, _ := gatedHandshake(t, refusedHandshake())
+	process, _ := newInteractAPI(t, interactConfig{}, handshake)
+	reader := process.FollowOutput(context.Background(), 0)
+	result := readAllInBackground(reader)
+	receive(t, dialing)
+
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := receive(t, result); !errors.Is(got.err, io.ErrClosedPipe) {
+		t.Fatalf("blocked Read: err = %v, want io.ErrClosedPipe", got.err)
+	}
+}
+
 func TestAttachmentOutputReadsEveryStreamInOrderUntilTheExit(t *testing.T) {
 	process, _ := newInteractAPI(t, interactConfig{}, acceptInteract(t, func(f *fakeInteract) {
 		f.attach()
@@ -911,7 +927,7 @@ func TestFollowOutputDropThenTwoFailedRedialsIsTheError(t *testing.T) {
 }
 
 func TestFollowOutputWithRetriesDisabledDialsOnce(t *testing.T) {
-	retries := sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, MaxDelay: time.Hour})
+	retries := sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 1, MaxDelay: time.Hour})
 	process, server := newInteractAPI(t, interactConfig{clientOptions: []sandbox.CloudOption{retries}}, refusedHandshake())
 	reader := process.FollowOutput(context.Background(), 0)
 	t.Cleanup(func() { _ = reader.Close() })

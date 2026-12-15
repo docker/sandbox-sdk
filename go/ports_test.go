@@ -105,11 +105,11 @@ func TestPortCallsRefuseANumberOutsideTheTCPRangeBeforeAnyRequest(t *testing.T) 
 	for _, number := range []int{0, -1, 65536} {
 		calls := map[string]func() error{
 			"CreatePort": func() error { _, err := box.CreatePort(ctx, number); return err },
-			"GetPort":    func() error { _, err := box.GetPort(ctx, number); return err },
+			"Port":       func() error { _, err := box.Port(ctx, number); return err },
 			"DeletePort": func() error { return box.DeletePort(ctx, number) },
 		}
 		for name, call := range calls {
-			if err := call(); err == nil || !strings.Contains(err.Error(), name) {
+			if err := call(); err == nil || !strings.Contains(err.Error(), "Sandbox."+name+":") {
 				t.Errorf("%s(%d): err = %v, want one naming %s", name, number, err, name)
 			}
 		}
@@ -119,13 +119,13 @@ func TestPortCallsRefuseANumberOutsideTheTCPRangeBeforeAnyRequest(t *testing.T) 
 	}
 }
 
-func TestGetPortReadsThePortAndTakesTheETagHeaderWhenTheBodyHasNone(t *testing.T) {
+func TestPortReadsThePortAndTakesTheETagHeaderWhenTheBodyHasNone(t *testing.T) {
 	box, log := portsSandbox(t, portsFeaturesJSON, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("ETag", `"h1"`)
 		writeJSON(w, http.StatusOK, `{"number":3000,"bindings":[],"_info":"A port."}`)
 	})
 
-	port, err := box.GetPort(context.Background(), 3000)
+	port, err := box.Port(context.Background(), 3000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,17 +138,17 @@ func TestGetPortReadsThePortAndTakesTheETagHeaderWhenTheBodyHasNone(t *testing.T
 	}
 }
 
-func TestGetPortOfAnUnpublishedPortMatchesErrNotFound(t *testing.T) {
+func TestPortOfAnUnpublishedPortMatchesErrNotFound(t *testing.T) {
 	box, _ := portsSandbox(t, portsFeaturesJSON, serveError(http.StatusNotFound, "", errorEnvelope("not_found", "")))
 
-	_, err := box.GetPort(context.Background(), 3000)
+	_, err := box.Port(context.Background(), 3000)
 
 	if !errors.Is(err, sandbox.ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-func TestListPortsSendsFilterOrderAndLimitAndFollowsTheCursor(t *testing.T) {
+func TestPortsSendsFilterOrderAndLimitAndFollowsTheCursor(t *testing.T) {
 	box, log := portsSandbox(t, portsFeaturesJSON, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("page_cursor") == "" {
 			writeJSON(w, http.StatusOK, `{"ports":[`+publishedPortJSON+`}],"next_page_cursor":"c2","total_count":2,"_info":"Ports."}`)
@@ -156,10 +156,10 @@ func TestListPortsSendsFilterOrderAndLimitAndFollowsTheCursor(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, `{"ports":[{"number":3000,"bindings":[]}],"total_count":2,"_info":"Ports."}`)
 	})
-	opts := sandbox.PortListOptions{Protocol: sandbox.PortProtocolTCP6, OrderBy: sandbox.PortOrderIDDesc, Limit: 1}
+	opts := sandbox.ListPortsOptions{Protocol: sandbox.PortProtocolTCP6, OrderBy: sandbox.PortOrderIDDesc, Limit: 1}
 
 	var numbers []int
-	for port, err := range box.ListPorts(context.Background(), opts) {
+	for port, err := range box.Ports(context.Background(), opts) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,20 +178,20 @@ func TestListPortsSendsFilterOrderAndLimitAndFollowsTheCursor(t *testing.T) {
 	}
 }
 
-func TestListPortsPageReturnsTheCursorTotalAndPorts(t *testing.T) {
+func TestPortsPageReturnsTheCursorTotalAndPorts(t *testing.T) {
 	box, _ := portsSandbox(t, portsFeaturesJSON, serveJSON(http.StatusOK, `{"ports":[`+publishedPortJSON+`}],"next_page_cursor":"c2","total_count":2,"_info":"Ports."}`))
 
-	page, err := box.ListPortsPage(context.Background(), sandbox.PortListOptions{}, "")
+	page, err := box.PortsPage(context.Background(), sandbox.ListPortsOptions{}, "")
 
 	if err != nil || page.NextPageCursor != "c2" || page.TotalCount != 2 || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0], wantPublishedPort()) {
 		t.Fatalf("page = %+v, err = %v", page, err)
 	}
 }
 
-func TestListPortsRefusesAFilterValueWithAComma(t *testing.T) {
+func TestPortsRefusesAFilterValueWithAComma(t *testing.T) {
 	box, log := portsSandbox(t, portsFeaturesJSON, serveJSON(http.StatusOK, `{"ports":[],"total_count":0,"_info":"Ports."}`))
 
-	_, err := box.ListPortsPage(context.Background(), sandbox.PortListOptions{Protocol: "tcp,tcp6"}, "")
+	_, err := box.PortsPage(context.Background(), sandbox.ListPortsOptions{Protocol: "tcp,tcp6"}, "")
 
 	if err == nil || !strings.Contains(err.Error(), "comma") || len(portRequests(log)) != 0 {
 		t.Fatalf("err = %v, requests = %v", err, portRequests(log))
@@ -200,7 +200,7 @@ func TestListPortsRefusesAFilterValueWithAComma(t *testing.T) {
 
 func TestDeletePortSendsNoIfMatchOrIdempotencyKeyEvenUnderConcurrencyChecks(t *testing.T) {
 	box, log := portsSandbox(t, portsFeaturesJSON, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		sandbox.WithConcurrencyChecks())
+		sandbox.WithClientConcurrencyChecks())
 
 	if err := box.DeletePort(context.Background(), 8080); err != nil {
 		t.Fatal(err)
@@ -229,8 +229,8 @@ func TestPortCallsAreRefusedWhereTheActionIsNotServed(t *testing.T) {
 
 	calls := map[string]func() error{
 		"create": func() error { _, err := box.CreatePort(ctx, 8080); return err },
-		"get":    func() error { _, err := box.GetPort(ctx, 8080); return err },
-		"list":   func() error { _, err := box.ListPortsPage(ctx, sandbox.PortListOptions{}, ""); return err },
+		"get":    func() error { _, err := box.Port(ctx, 8080); return err },
+		"list":   func() error { _, err := box.PortsPage(ctx, sandbox.ListPortsOptions{}, ""); return err },
 		"delete": func() error { return box.DeletePort(ctx, 8080) },
 	}
 	for name, call := range calls {

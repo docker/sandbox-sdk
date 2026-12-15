@@ -30,16 +30,16 @@ func startBody(t *testing.T, log *requestLog) map[string]any {
 func TestStartOnAPTYSendsTermXterm256colorBesideEnvAndLeavesTheCmdUnchanged(t *testing.T) {
 	handle, log := startedProcessSandbox(t)
 	cmd := handle.Command("sh")
-	cmd.Env = map[string]string{"LANG": "C.UTF-8"}
+	cmd.Env = []string{"LANG=C.UTF-8"}
 
-	if _, err := cmd.Start(context.Background(), sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80})); err != nil {
+	if _, err := cmd.Start(context.Background(), sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80})); err != nil {
 		t.Fatal(err)
 	}
 
 	if got, want := startBody(t, log)["env"], map[string]any{"LANG": "C.UTF-8", "TERM": "xterm-256color"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("env = %v, want %v", got, want)
 	}
-	if want := map[string]string{"LANG": "C.UTF-8"}; !reflect.DeepEqual(cmd.Env, want) {
+	if want := []string{"LANG=C.UTF-8"}; !reflect.DeepEqual(cmd.Env, want) {
 		t.Fatalf("Cmd.Env = %v, want it unchanged", cmd.Env)
 	}
 }
@@ -47,9 +47,9 @@ func TestStartOnAPTYSendsTermXterm256colorBesideEnvAndLeavesTheCmdUnchanged(t *t
 func TestStartOnAPTYSendsTheTermThatEnvSets(t *testing.T) {
 	handle, log := startedProcessSandbox(t)
 	cmd := handle.Command("sh")
-	cmd.Env = map[string]string{"TERM": "vt100"}
+	cmd.Env = []string{"TERM=vt100"}
 
-	if _, err := cmd.Start(context.Background(), sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80})); err != nil {
+	if _, err := cmd.Start(context.Background(), sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80})); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,11 +93,21 @@ func TestCallsOfACmdWhoseFieldsDoNotFitAreRefusedBeforeAnyRequestWithInvalidArgu
 		name string
 		call func() error
 	}{
+		{"Run with Console and Stdin", func() error {
+			cmd := command(console, nil, nil)
+			cmd.Stdin = &writer
+			return cmd.Run(ctx)
+		}},
+		{"Start with Console and Stdin", func() error {
+			cmd := command(console, nil, nil)
+			cmd.Stdin = &writer
+			_, err := cmd.Start(ctx)
+			return err
+		}},
 		{"Run with Console and Stdout", func() error { return command(console, &writer, nil).Run(ctx) }},
 		{"Run with Console and Stderr", func() error { return command(console, nil, &writer).Run(ctx) }},
 		{"Start with Console and Stdout", func() error { _, err := command(console, &writer, nil).Start(ctx); return err }},
 		{"Start with Console and Stderr", func() error { _, err := command(console, nil, &writer).Start(ctx); return err }},
-		{"Exec with Console", func() error { _, err := command(console, nil, nil).Exec(ctx); return err }},
 		{"Output with Console", func() error { _, err := command(console, nil, nil).Output(ctx); return err }},
 		{"CombinedOutput with Console", func() error { _, err := command(console, nil, nil).CombinedOutput(ctx); return err }},
 		{"Output with Stdout", func() error { _, err := command(nil, &writer, nil).Output(ctx); return err }},

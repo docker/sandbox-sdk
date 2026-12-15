@@ -21,6 +21,6 @@ func main() {
 	box, _ := client.Sandboxes.Create(ctx)
 	defer box.Delete(ctx)
 
-	out, _ := box.Command("echo", "hello sandboxes!").Exec(ctx)
-	fmt.Printf("%s says %s", box.ID(), out.Stdout)
+	out, _ := box.Command("echo", "hello sandboxes!").Output(ctx)
+	fmt.Printf("%s says %s", box.ID(), out)
 }

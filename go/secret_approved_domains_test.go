@@ -73,7 +73,7 @@ func TestSecretsApprovedDomainsTakesTheETagHeaderWhenTheBodyHasNone(t *testing.T
 func TestSecretsReplaceApprovedDomainsSendsTheWholeSetWithoutIfMatchEvenUnderConcurrencyChecks(t *testing.T) {
 	client, log := secretsClient(t, approvedDomainsFeaturesJSON, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, approvedDomainsJSON(t, "d2", "a.example.com"))
-	}, sandbox.WithConcurrencyChecks())
+	}, sandbox.WithClientConcurrencyChecks())
 	replaced, err := client.Secrets.ReplaceApprovedDomains(context.Background(), "sec1", []string{"a.example.com"})
 	if err != nil {
 		t.Fatal(err)

@@ -39,9 +39,9 @@ func cloudDeployment(o options) (deployment, error) {
 		return productionDeployment(), nil
 	}
 	if isLocalDaemonURL(o.apiBaseURL) {
-		return deployment{}, fmt.Errorf("sandbox: WithEndpoints apiBaseURL %q names a local daemon, which NewCloudClient does not reach; use NewLocalClient", o.apiBaseURL)
+		return deployment{}, fmt.Errorf("sandbox: WithCloudEndpoints apiBaseURL %q names a local daemon, which NewCloudClient does not reach; use NewLocalClient", o.apiBaseURL)
 	}
-	return newDeployment(o.apiBaseURL, o.hubLoginURL, "WithEndpoints apiBaseURL", "WithEndpoints hubLoginURL")
+	return newDeployment(o.apiBaseURL, o.hubLoginURL, "WithCloudEndpoints apiBaseURL", "WithCloudEndpoints hubLoginURL")
 }
 
 func isLocalDaemonURL(apiBaseURL string) bool {

@@ -44,7 +44,7 @@ const movedAgentDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 const movedCompositionJSON = `{"kits":[{"ref":"oci://docker.io/acme/agent:1","digest":"` + movedAgentDigest + `","kind":"workload","name":"agent"}],"capabilities":[],"warnings":[],"commands":{"entrypoint":["moved-entry"],"user":"1000"},"_info":"A composition."}`
 
-var terminal = sandbox.WithPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80})
+var terminal = sandbox.WithProcessPTY(sandbox.ProcessTerminalSize{Rows: 24, Cols: 80})
 
 func kitCommandsClient(t *testing.T, handshakes ...http.HandlerFunc) (*sandbox.Client, *requestLog) {
 	t.Helper()
@@ -89,7 +89,7 @@ func kitCommandsClientWith(t *testing.T, sandboxBody, resolveBody string, handsh
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 	})
-	return newClient(t, api, withToken("t"), sandbox.WithPollInterval(time.Hour)), log
+	return newClient(t, api, withToken("t"), sandbox.WithClientPollInterval(time.Hour)), log
 }
 
 func kitCommandsFromAgent(t *testing.T, handshakes ...http.HandlerFunc) (*sandbox.KitCommands, *requestLog) {
@@ -152,8 +152,8 @@ func exitedOK(t *testing.T) http.HandlerFunc { return attachedSession(t, exitedS
 
 func TestKitCommandsResolvesEachKitPinnedToTheDigestTheSandboxReportsWithTheArgumentsOfTheCreate(t *testing.T) {
 	client, log := kitCommandsClient(t, exitedOK(t))
-	box, err := client.Sandboxes.Create(context.Background(), sandbox.WithDisplayName("demo"),
-		sandbox.WithKitArgs("docker.io/acme/agent:1", map[string]string{"profile": "ci"}), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(context.Background(), sandbox.WithCreateDisplayName("demo"),
+		sandbox.WithSpecKitArgs("docker.io/acme/agent:1", map[string]string{"profile": "ci"}), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,8 +182,8 @@ func TestKitCommandsResolvesEachKitPinnedToTheDigestTheSandboxReportsWithTheArgu
 func TestKitCommandsOnAHandleFromBeginCreateResolvesTheKitsOfTheSpec(t *testing.T) {
 	client, log := kitCommandsClient(t)
 	ctx := context.Background()
-	operation, err := client.Sandboxes.BeginCreate(ctx, sandbox.WithDisplayName("demo"),
-		sandbox.WithKitArgs("docker.io/acme/agent:1", map[string]string{"profile": "ci"}), sandbox.WithoutAutomaticBinding())
+	operation, err := client.Sandboxes.BeginCreate(ctx, sandbox.WithCreateDisplayName("demo"),
+		sandbox.WithSpecKitArgs("docker.io/acme/agent:1", map[string]string{"profile": "ci"}), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestKitCommandsOnAHandleFromBeginCreateResolvesTheKitsOfTheSpec(t *testing.
 
 func TestKitCommandsOfTheDefaultWorkloadResolvesAnEmptyKitList(t *testing.T) {
 	client, log := kitCommandsClient(t)
-	box, err := client.Sandboxes.Create(context.Background(), sandbox.WithDisplayName("demo"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(context.Background(), sandbox.WithCreateDisplayName("demo"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestKitCommandsOfTheDefaultWorkloadResolvesAnEmptyKitList(t *testing.T) {
 func TestKitCommandsPinsAKitNamedByAnotherDockerHubHostOnThatHost(t *testing.T) {
 	client, log := kitCommandsClient(t)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestKitCommandsPinsAKitNamedByAnotherDockerHubHostOnThatHost(t *testing.T) 
 func TestKitCommandsOfAKitTheSandboxDoesNotReportIsRefusedBeforeAnyResolve(t *testing.T) {
 	client, log := kitCommandsClient(t)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithKit("docker.io/acme/other:1"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecKit("docker.io/acme/other:1"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestKitCommandsOfAKitTheSandboxDoesNotReportIsRefusedBeforeAnyResolve(t *te
 func TestKitCommandsOfASandboxCreatedWithoutKitsIsRefusedWhenTheDefaultWorkloadResolvesToAnotherRevision(t *testing.T) {
 	client, _ := kitCommandsClientWith(t, installedAgentSandboxJSON, movedCompositionJSON)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestKitCommandsOfASandboxCreatedWithoutKitsIsRefusedWhenTheDefaultWorkloadR
 func TestKitCommandsOfASandboxCreatedWithoutKitsIsRefusedWhenTheSandboxReportsNoWorkload(t *testing.T) {
 	client, _ := kitCommandsClientWith(t, sandboxJSON("sbx1", "running", "e1"), resolvedCompositionJSON)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestKitCommandsOfASandboxCreatedWithoutKitsIsRefusedWhenTheSandboxReportsNo
 func TestKitCommandsIsRefusedWhenThePinnedResolveReportsAnotherDigest(t *testing.T) {
 	client, _ := kitCommandsClientWith(t, installedAgentSandboxJSON, movedCompositionJSON)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithKit("docker.io/acme/agent:1"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecKit("docker.io/acme/agent:1"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,8 +324,8 @@ func TestKitCommandsPinsAStagingAndAProductionKitOfTheSameReferenceEachToItsOwnR
 		t.Run(name, func(t *testing.T) {
 			client, log := kitCommandsClientWith(t, reportingSandboxJSON(reported), resolved)
 			ctx := context.Background()
-			box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"),
-				sandbox.WithKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithKit("docker.io/acme/agent:1"), sandbox.WithoutAutomaticBinding())
+			box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"),
+				sandbox.WithSpecKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithSpecKit("docker.io/acme/agent:1"), sandbox.WithoutSpecAutomaticBinding())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -348,7 +348,7 @@ func TestKitCommandsIsRefusedWhenTwoReportedKitsMatchAKitOnlyThroughAnotherDocke
 	reported := `{"ref":"oci://docker.io/acme/agent:1","digest":"` + installedAgentDigest + `","kind":"workload"},{"ref":"oci://docker.io/acme/agent:1","digest":"` + movedAgentDigest + `","kind":"mixin"}`
 	client, log := kitCommandsClientWith(t, reportingSandboxJSON(reported), resolvedCompositionJSON)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestKitCommandsIsRefusedWhenTheExactReportedKitHasNoDigestEvenIfAnotherDock
 	reported := `{"ref":"oci://registry-1-stage.docker.io/acme/agent:1","kind":"workload"},{"ref":"oci://docker.io/acme/agent:1","digest":"` + installedAgentDigest + `","kind":"workload"}`
 	client, log := kitCommandsClientWith(t, reportingSandboxJSON(reported), resolvedCompositionJSON)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecKit("oci://registry-1-stage.docker.io/acme/agent:1"), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestKitCommandsOnAHandleFromGetResolvesTheReportedKitsInOrderPinnedToTheirD
 func TestKitCommandsOnAHandleFromListResolvesTheReportedKitsInOrderPinnedToTheirDigestsWithTheirArguments(t *testing.T) {
 	client, log := kitCommandsClientWith(t, reportingSandboxJSON(reportedToolsAndAgentJSON), resolvedToolsAndAgentJSON, exitedOK(t))
 	var box *sandbox.Sandbox
-	for item, err := range client.Sandboxes.List(context.Background(), sandbox.SandboxListOptions{}) {
+	for item, err := range client.Sandboxes.List(context.Background(), sandbox.ListSandboxesOptions{}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -580,7 +580,7 @@ func TestKitCommandsOnAHandleFromCreateResolvesTheArgumentsOfTheCreateRatherThan
 	reported := reportingSandboxJSON(`{"ref":"oci://docker.io/acme/agent:1","digest":"` + installedAgentDigest + `","kind":"workload","args":{"profile":"reported"}}`)
 	client, log := kitCommandsClientWith(t, reported, resolvedCompositionJSON)
 	ctx := context.Background()
-	box, err := client.Sandboxes.Create(ctx, sandbox.WithDisplayName("demo"), sandbox.WithKitArgs("docker.io/acme/agent:1", map[string]string{"profile": "ci"}), sandbox.WithoutAutomaticBinding())
+	box, err := client.Sandboxes.Create(ctx, sandbox.WithCreateDisplayName("demo"), sandbox.WithSpecKitArgs("docker.io/acme/agent:1", map[string]string{"profile": "ci"}), sandbox.WithoutSpecAutomaticBinding())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -663,10 +663,9 @@ func TestInteractiveWithoutAPTYIsRefusedBeforeAnyRequest(t *testing.T) {
 
 	_, errOutput := cmd.Output(ctx)
 	_, errCombined := cmd.CombinedOutput(ctx)
-	_, errExec := cmd.Exec(ctx)
 	_, errStart := cmd.Start(ctx)
 
-	for name, err := range map[string]error{"Run": cmd.Run(ctx), "Output": errOutput, "CombinedOutput": errCombined, "Exec": errExec, "Start": errStart} {
+	for name, err := range map[string]error{"Run": cmd.Run(ctx), "Output": errOutput, "CombinedOutput": errCombined, "Start": errStart} {
 		if !errors.Is(err, sandbox.ErrNoPTY) {
 			t.Errorf("%s err = %v", name, err)
 		}
@@ -705,17 +704,16 @@ func TestAConsoleGivesTheCommandsThatNeedATerminalTheirPseudoTerminal(t *testing
 	}
 }
 
-func TestACommandThatNeedsATerminalIsRefusedWithErrNoPTYBeforeTheConsoleRefusalOfExecOutputAndCombinedOutput(t *testing.T) {
+func TestACommandThatNeedsATerminalIsRefusedWithErrNoPTYBeforeTheConsoleRefusalOfOutputAndCombinedOutput(t *testing.T) {
 	kitCommands, log := kitCommandsFromAgent(t)
 	ctx := context.Background()
 	cmd := kitCommands.Interactive()
 	cmd.Console = newScriptedConsole(t)
 
-	_, errExec := cmd.Exec(ctx)
 	_, errOutput := cmd.Output(ctx)
 	_, errCombined := cmd.CombinedOutput(ctx)
 
-	for name, err := range map[string]error{"Exec": errExec, "Output": errOutput, "CombinedOutput": errCombined} {
+	for name, err := range map[string]error{"Output": errOutput, "CombinedOutput": errCombined} {
 		if !errors.Is(err, sandbox.ErrNoPTY) || errors.Is(err, sandbox.ErrInvalidArgument) {
 			t.Errorf("%s err = %v, want ErrNoPTY and not ErrInvalidArgument", name, err)
 		}
@@ -745,7 +743,6 @@ func TestTheHeldErrorOfACommandComesBeforeTheRefusalOfItsFieldsInEveryRunMethod(
 		"Run":            func(cmd *sandbox.Cmd) error { return cmd.Run(ctx) },
 		"Output":         func(cmd *sandbox.Cmd) error { _, err := cmd.Output(ctx); return err },
 		"CombinedOutput": func(cmd *sandbox.Cmd) error { _, err := cmd.CombinedOutput(ctx); return err },
-		"Exec":           func(cmd *sandbox.Cmd) error { _, err := cmd.Exec(ctx); return err },
 		"Start":          func(cmd *sandbox.Cmd) error { _, err := cmd.Start(ctx); return err },
 	}
 
@@ -846,10 +843,9 @@ func TestASessionVerbTheKitsDoNotDeclareFailsEveryRunMethodWithErrNotDeclared(t 
 
 	_, errOutput := cmd.Output(ctx)
 	_, errCombined := cmd.CombinedOutput(ctx)
-	_, errExec := cmd.Exec(ctx)
 	_, errStart := cmd.Start(ctx)
 
-	for name, err := range map[string]error{"Run": cmd.Run(ctx), "Output": errOutput, "CombinedOutput": errCombined, "Exec": errExec, "Start": errStart} {
+	for name, err := range map[string]error{"Run": cmd.Run(ctx), "Output": errOutput, "CombinedOutput": errCombined, "Start": errStart} {
 		if !errors.Is(err, sandbox.ErrNotDeclared) || !strings.Contains(err.Error(), "commands.sessions.prompt") {
 			t.Errorf("%s err = %v", name, err)
 		}

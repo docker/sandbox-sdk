@@ -12,9 +12,8 @@ type declaredCredential struct {
 	acceptedTypes        []string
 }
 
-// BindDefaultSecrets resolves now the bindings Create sends for a spec that binds no credential: each credential its kits declare bound to its service's
-// default secret. The spec it returns without an error is final: a create from it resolves nothing again, even on a deployment that starts serving the
-// lookups later, so its replays under one Idempotency-Key send the same request. A spec that binds a credential or carries WithoutAutomaticBinding is returned as it is.
+// BindDefaultSecrets resolves the account's default secrets into explicit bindings on spec
+// so subsequent Create retries under one Idempotency-Key send the exact same request.
 func (c *SandboxesClient) BindDefaultSecrets(ctx context.Context, spec SandboxSpec) (SandboxSpec, error) {
 	if spec.withoutAutomaticBinding || len(spec.credentials) > 0 {
 		return spec, nil
@@ -23,7 +22,7 @@ func (c *SandboxesClient) BindDefaultSecrets(ctx context.Context, spec SandboxSp
 	if err != nil {
 		return SandboxSpec{}, err
 	}
-	resolved := []SpecOption{WithoutAutomaticBinding()}
+	resolved := []SpecOption{WithoutSpecAutomaticBinding()}
 	if !served {
 		return spec.with(resolved), nil
 	}
@@ -42,7 +41,7 @@ func (c *SandboxesClient) BindDefaultSecrets(ctx context.Context, spec SandboxSp
 	for _, credential := range declared {
 		secret, ok := defaults[credential.serviceType]
 		if ok && slices.Contains(credential.acceptedTypes, string(secret.Type)) {
-			resolved = append(resolved, WithCredential(credential.service, secret.ID))
+			resolved = append(resolved, WithSpecCredential(credential.service, secret.ID))
 		}
 	}
 	return spec.with(resolved), nil
@@ -86,7 +85,7 @@ func declaredCredentials(composition KitComposition) []declaredCredential {
 
 func (c *SecretsClient) defaultsByServiceType(ctx context.Context) (map[string]SecretInfo, error) {
 	defaults := map[string]SecretInfo{}
-	for secret, err := range c.List(ctx, SecretListOptions{}) {
+	for secret, err := range c.List(ctx, ListSecretsOptions{}) {
 		if err != nil {
 			return nil, err
 		}

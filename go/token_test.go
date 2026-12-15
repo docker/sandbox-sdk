@@ -1,9 +1,12 @@
 package sandbox_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -119,7 +122,7 @@ func newHub(t *testing.T, status int, token string, inspect func(*http.Request, 
 
 func newPATClient(t *testing.T, api, hub *httptest.Server) *sandbox.Client {
 	t.Helper()
-	client, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithEndpoints(api.URL, hub.URL+"/v2/auth/token"), sandbox.WithHTTPClient(api.Client()))
+	client, err := sandbox.NewCloudClient(sandbox.PATAuth("robot", "pat-secret"), sandbox.WithCloudEndpoints(api.URL, hub.URL+"/v2/auth/token"), sandbox.WithCloudHTTPClient(api.Client()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,5 +248,39 @@ func TestPATLoginRedirectIsAnErrorAndPATIsNotForwarded(t *testing.T) {
 	}
 	if targetHits.Load() != 0 || requests.Load() != 0 {
 		t.Fatalf("redirect target requests = %d, API requests = %d, want 0 and 0", targetHits.Load(), requests.Load())
+	}
+}
+
+type tokenSourceHolder struct{ source sandbox.TokenSource }
+
+type nestedTokenSourceHolder struct{ inner tokenSourceHolder }
+
+func TestNoFormOfATokenSourceShowsItsSecret(t *testing.T) {
+	secrets := []string{"static-secret-value", "helper-secret-name", "--password", "hunter2-secret-arg"}
+	sources := map[string]sandbox.TokenSource{
+		"StaticToken":  sandbox.StaticToken(secrets[0]),
+		"CommandToken": sandbox.CommandToken(secrets[1], secrets[2], secrets[3]),
+	}
+	for name, source := range sources {
+		var logged bytes.Buffer
+		slog.New(slog.NewTextHandler(&logged, nil)).Info("m", "source", source)
+		encoded, err := json.Marshal(source)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		forms := []string{logged.String(), string(encoded)}
+		held := map[string]any{
+			"source": source, "holder": tokenSourceHolder{source}, "nested": nestedTokenSourceHolder{tokenSourceHolder{source}},
+		}
+		for _, value := range held {
+			forms = append(forms, fmt.Sprint(value), fmt.Sprintf("%v", value), fmt.Sprintf("%+v", value), fmt.Sprintf("%s", value), fmt.Sprintf("%#v", value))
+		}
+		for _, form := range forms {
+			for _, secret := range secrets {
+				if strings.Contains(form, secret) {
+					t.Errorf("%s: %q shows %q", name, form, secret)
+				}
+			}
+		}
 	}
 }

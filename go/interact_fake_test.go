@@ -21,14 +21,20 @@ import (
 const fakeSafetyTimeout = 30 * time.Second
 
 type fakeInteract struct {
-	t   *testing.T
-	ws  *websocket.Conn
-	ctx context.Context
+	t        *testing.T
+	ws       *websocket.Conn
+	deadline time.Time
+}
+
+func (f *fakeInteract) safetyContext() (context.Context, context.CancelFunc) {
+	return context.WithDeadline(context.Background(), f.deadline)
 }
 
 func (f *fakeInteract) readFrame() map[string]json.RawMessage {
 	f.t.Helper()
-	_, data, err := f.ws.Read(f.ctx)
+	ctx, cancel := f.safetyContext()
+	defer cancel()
+	_, data, err := f.ws.Read(ctx)
 	if err != nil {
 		f.t.Errorf("fake interact server: read frame: %v", err)
 		return nil
@@ -59,7 +65,9 @@ func (f *fakeInteract) attach() (processID, resumeFrom string) {
 
 func (f *fakeInteract) send(raw string) {
 	f.t.Helper()
-	if err := f.ws.Write(f.ctx, websocket.MessageText, []byte(raw)); err != nil {
+	ctx, cancel := f.safetyContext()
+	defer cancel()
+	if err := f.ws.Write(ctx, websocket.MessageText, []byte(raw)); err != nil {
 		f.t.Errorf("fake interact server: send %s: %v", raw, err)
 	}
 }
@@ -94,13 +102,17 @@ func (f *fakeInteract) drop() { _ = f.ws.CloseNow() }
 
 func (f *fakeInteract) readClose() websocket.StatusCode {
 	f.t.Helper()
-	_, _, err := f.ws.Read(f.ctx)
+	ctx, cancel := f.safetyContext()
+	defer cancel()
+	_, _, err := f.ws.Read(ctx)
 	return websocket.CloseStatus(err)
 }
 
 func (f *fakeInteract) holdUntilClosed() {
+	ctx, cancel := f.safetyContext()
+	defer cancel()
 	for {
-		if _, _, err := f.ws.Read(f.ctx); err != nil {
+		if _, _, err := f.ws.Read(ctx); err != nil {
 			return
 		}
 	}
@@ -132,9 +144,7 @@ func acceptInteract(t *testing.T, script func(*fakeInteract)) http.HandlerFunc {
 			return
 		}
 		ws.SetReadLimit(1 << 20)
-		ctx, cancel := context.WithTimeout(context.Background(), fakeSafetyTimeout)
-		defer cancel()
-		script(&fakeInteract{t: t, ws: ws, ctx: ctx})
+		script(&fakeInteract{t: t, ws: ws, deadline: time.Now().Add(fakeSafetyTimeout)})
 		_ = ws.CloseNow()
 	}
 }
@@ -241,8 +251,8 @@ func newInteractAPI(t *testing.T, cfg interactConfig, handshakes ...http.Handler
 		api, _ = newSandboxAPIWithFeatures(t, features, handler)
 	}
 	options := append([]sandbox.CloudOption{
-		sandbox.WithPollInterval(0),
-		sandbox.WithRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, MaxDelay: time.Hour}),
+		sandbox.WithClientPollInterval(0),
+		sandbox.WithClientRetryPolicy(sandbox.RetryPolicy{MaxAttempts: 3, MaxDelay: time.Hour}),
 	}, cfg.clientOptions...)
 	tokens := cfg.tokens
 	if tokens == nil {
@@ -253,7 +263,7 @@ func newInteractAPI(t *testing.T, cfg interactConfig, handshakes ...http.Handler
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, err := handle.GetProcess(context.Background(), "p1")
+	process, err := handle.Process(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}

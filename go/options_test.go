@@ -10,8 +10,8 @@ import (
 
 func TestEndpointsAndHTTPClientAreNotLocalOptions(t *testing.T) {
 	cloudOnly := map[string]sandbox.CloudOption{
-		"WithEndpoints":  sandbox.WithEndpoints("https://api.example.com", ""),
-		"WithHTTPClient": sandbox.WithHTTPClient(&http.Client{}),
+		"WithCloudEndpoints":  sandbox.WithCloudEndpoints("https://api.example.com", ""),
+		"WithCloudHTTPClient": sandbox.WithCloudHTTPClient(&http.Client{}),
 	}
 	for name, option := range cloudOnly {
 		if _, ok := option.(sandbox.LocalOption); ok {
@@ -20,18 +20,18 @@ func TestEndpointsAndHTTPClientAreNotLocalOptions(t *testing.T) {
 	}
 }
 
-func TestWithSocketPathIsNotACloudOption(t *testing.T) {
-	if _, ok := sandbox.WithSocketPath("/tmp/api.sock").(sandbox.CloudOption); ok {
-		t.Fatal("WithSocketPath is a CloudOption")
+func TestWithLocalSocketPathIsNotACloudOption(t *testing.T) {
+	if _, ok := sandbox.WithLocalSocketPath("/tmp/api.sock").(sandbox.CloudOption); ok {
+		t.Fatal("WithLocalSocketPath is a CloudOption")
 	}
 }
 
 func TestSharedOptionsAreCloudAndLocalOptions(t *testing.T) {
-	shared := map[string]sandbox.Option{
-		"WithRetryPolicy":       sandbox.WithRetryPolicy(sandbox.DefaultRetryPolicy()),
-		"WithPollInterval":      sandbox.WithPollInterval(time.Second),
-		"WithFeaturesMaxAge":    sandbox.WithFeaturesMaxAge(time.Minute),
-		"WithConcurrencyChecks": sandbox.WithConcurrencyChecks(),
+	shared := map[string]sandbox.ClientOption{
+		"WithClientRetryPolicy":       sandbox.WithClientRetryPolicy(sandbox.DefaultRetryPolicy()),
+		"WithClientPollInterval":      sandbox.WithClientPollInterval(time.Second),
+		"WithClientFeaturesMaxAge":    sandbox.WithClientFeaturesMaxAge(time.Minute),
+		"WithClientConcurrencyChecks": sandbox.WithClientConcurrencyChecks(),
 	}
 	for name, option := range shared {
 		if _, ok := any(option).(sandbox.CloudOption); !ok {

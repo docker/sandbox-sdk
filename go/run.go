@@ -8,10 +8,10 @@ import (
 	"io"
 )
 
-// ExitError is the error of Run, Output and CombinedOutput when the process exits with a non-zero code.
+// ExitError is returned by Run, Output, and CombinedOutput on a non-zero exit code.
 type ExitError struct {
 	ProcessExit
-	// Stderr is the whole stderr of the process when Output collected it, because Cmd.Stderr was nil; nil otherwise.
+	// Stderr holds captured stderr when Output ran with Cmd.Stderr == nil.
 	Stderr []byte
 }
 
@@ -22,17 +22,17 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("sandbox: process exited with code %d (%s)", e.ExitCode, e.Reason)
 }
 
-// Run starts the command as Start does and returns when the process has exited.
-// With Console set it waits as Process.Wait does, so the console is restored. Otherwise it writes its stdout and pty output to Stdout and its stderr to Stderr as they arrive over the interact WebSocket. Where the deployment does not serve process.interact it returns ErrNotSupported before the start.
-// A non-zero exit is an *ExitError. When it returns early with an error or a panic of the console, after the start and before the exit arrived, it has sent the process a kill.
-func (c *Cmd) Run(ctx context.Context, opts ...StartOption) error {
+// Run starts the command and waits for it to exit.
+// A non-zero exit returns *ExitError; an early failure after start sends SignalKill best-effort.
+func (c *Cmd) Run(ctx context.Context, opts ...ProcessOption) error {
+	c.setConsoleFrom(opts)
 	if c.Console != nil {
 		return c.runOnConsole(ctx, opts)
 	}
 	return c.run(ctx, "Cmd.Run", c.Stdout, c.Stderr, opts)
 }
 
-func (c *Cmd) runOnConsole(ctx context.Context, opts []StartOption) error {
+func (c *Cmd) runOnConsole(ctx context.Context, opts []ProcessOption) error {
 	if err := c.check("Cmd.Run"); err != nil {
 		return err
 	}
@@ -55,8 +55,10 @@ func (c *Cmd) runOnConsole(ctx context.Context, opts []StartOption) error {
 	return exitError(exit)
 }
 
-// Output runs the command as Run does and returns its stdout; Stdout and Console must be nil. When Stderr is nil, the *ExitError of a non-zero exit carries the stderr.
-func (c *Cmd) Output(ctx context.Context, opts ...StartOption) ([]byte, error) {
+// Output runs the command and returns its standard output; Stdout and Console must be nil.
+// When Stderr is nil, a non-zero exit populates ExitError.Stderr.
+func (c *Cmd) Output(ctx context.Context, opts ...ProcessOption) ([]byte, error) {
+	c.setConsoleFrom(opts)
 	if err := c.checkTerminal("Cmd.Output", opts); err != nil {
 		return nil, err
 	}
@@ -78,8 +80,9 @@ func (c *Cmd) Output(ctx context.Context, opts ...StartOption) ([]byte, error) {
 	return stdout.Bytes(), err
 }
 
-// CombinedOutput runs the command as Run does and returns its streams joined in the order the deployment recorded the chunks; Stdout, Stderr and Console must be nil.
-func (c *Cmd) CombinedOutput(ctx context.Context, opts ...StartOption) ([]byte, error) {
+// CombinedOutput runs the command and returns its combined stdout and stderr; Stdout, Stderr, and Console must be nil.
+func (c *Cmd) CombinedOutput(ctx context.Context, opts ...ProcessOption) ([]byte, error) {
+	c.setConsoleFrom(opts)
 	if err := c.checkTerminal("Cmd.CombinedOutput", opts); err != nil {
 		return nil, err
 	}
@@ -96,7 +99,7 @@ func (c *Cmd) CombinedOutput(ctx context.Context, opts ...StartOption) ([]byte, 
 	return combined.Bytes(), err
 }
 
-func (c *Cmd) run(ctx context.Context, method string, stdout, stderr io.Writer, opts []StartOption) error {
+func (c *Cmd) run(ctx context.Context, method string, stdout, stderr io.Writer, opts []ProcessOption) error {
 	if err := c.checkTerminal(method, opts); err != nil {
 		return err
 	}
@@ -113,20 +116,60 @@ func (c *Cmd) run(ctx context.Context, method string, stdout, stderr io.Writer, 
 		return err
 	}
 	defer func() { _ = follower.Close() }()
+	stdinErr := startStdinCopy(c.Stdin, follower)
 	for chunk, err := range follower.OutputChunked() {
 		if err == nil {
 			err = writeChunk(chunk, stdout, stderr)
 		}
 		if err != nil {
 			process.kill(ctx)
+			if sErr := readStdinErr(stdinErr); sErr != nil {
+				return sErr
+			}
 			return err
 		}
 	}
 	exit, err := follower.Wait()
 	if err != nil {
+		if sErr := readStdinErr(stdinErr); sErr != nil {
+			return sErr
+		}
 		return err
 	}
 	return exitError(exit)
+}
+
+func startStdinCopy(r io.Reader, follower *Attachment) <-chan error {
+	if r == nil {
+		return nil
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		stdin := follower.Stdin()
+		_, err := io.Copy(stdin, r)
+		if err == nil {
+			err = stdin.Close()
+		}
+		if err != nil && !errors.Is(err, io.ErrClosedPipe) {
+			errCh <- err
+			_ = follower.Close()
+			return
+		}
+		errCh <- nil
+	}()
+	return errCh
+}
+
+func readStdinErr(errCh <-chan error) error {
+	if errCh == nil {
+		return nil
+	}
+	select {
+	case err := <-errCh:
+		return err
+	default:
+		return nil
+	}
 }
 
 func exitError(exit ProcessExit) error {

@@ -30,20 +30,19 @@ type attachOptions struct {
 	maxFailedDials int
 }
 
-// AttachOption adjusts Process.Attach.
+// AttachOption is accepted by Process.Attach and Process.AttachConsole.
 type AttachOption func(*attachOptions)
 
-// ResumeFrom attaches to the output after the chunk whose stream sequence is streamSequence, the API's resume_from, instead of replaying it from the start.
-func ResumeFrom(streamSequence uint64) AttachOption {
+// WithAttachResumeFrom starts output after streamSequence instead of replaying from the beginning.
+func WithAttachResumeFrom(streamSequence uint64) AttachOption {
 	return func(o *attachOptions) { o.resumeFrom, o.resume = streamSequence, true }
 }
 
-// Attachment is a duplex stream with a process: stdin, resizes and output over the interact WebSocket, reconnecting when the session ends.
-// Its output is read once, through one form (see Output); a reader or the iteration is read from one goroutine at a time, the two readers of Streams concurrently, and Wait is called after the output was read; the other methods are safe for concurrent use.
+// Attachment is a duplex WebSocket stream to a process with automatic reconnect.
+// Output is consumed once via one of OutputChunked, Output, Stdout, Stderr, or Streams.
 type Attachment struct {
 	process        *Process
 	maxFailedDials int
-	ctx            context.Context
 	cancel         context.CancelCauseFunc
 	chunks         chan ProcessOutputChunk
 	done           chan struct{}
@@ -72,8 +71,7 @@ type Attachment struct {
 	err        error
 }
 
-// Attach opens the interact WebSocket of the process and returns once the attach frame is sent.
-// The context bounds the attachment and its reconnects, and Close ends it.
+// Attach opens an interactive WebSocket attachment to the process; ctx bounds the attachment and its reconnects.
 func (p *Process) Attach(ctx context.Context, opts ...AttachOption) (*Attachment, error) {
 	o := attachOptions{maxFailedDials: p.sandbox.client.tr.retry.MaxAttempts}
 	for _, opt := range opts {
@@ -94,22 +92,22 @@ func (p *Process) attach(ctx context.Context, o attachOptions) (*Attachment, err
 	}
 	attachCtx, cancel := context.WithCancelCause(ctx)
 	a := &Attachment{
-		process: p, maxFailedDials: o.maxFailedDials, ctx: attachCtx, cancel: cancel,
+		process: p, maxFailedDials: o.maxFailedDials, cancel: cancel,
 		chunks: make(chan ProcessOutputChunk), done: make(chan struct{}), changed: make(chan struct{}),
 		cursor: o.resumeFrom, positioned: o.resume, received: o.resume,
 	}
-	conn, err := a.connect(true, false)
+	conn, err := a.connect(attachCtx, true, false)
 	if err != nil {
 		cancel(nil)
 		return nil, err
 	}
 	a.conn = conn
-	go a.run(conn)
+	go a.run(attachCtx, conn)
 	return a, nil
 }
 
-func (a *Attachment) endCause() error {
-	if cause := context.Cause(a.ctx); cause != nil {
+func (a *Attachment) endCause(ctx context.Context) error {
+	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
 	a.mu.Lock()
@@ -120,8 +118,8 @@ func (a *Attachment) endCause() error {
 	return nil
 }
 
-func (a *Attachment) endCauseOr(err error) error {
-	if cause := a.endCause(); cause != nil {
+func (a *Attachment) endCauseOr(ctx context.Context, err error) error {
+	if cause := a.endCause(ctx); cause != nil {
 		return cause
 	}
 	return err
@@ -137,7 +135,7 @@ func backoff(policy RetryPolicy, failures int) time.Duration {
 
 // connect dials until a connection is attached or the failed dials are exhausted.
 // A token that cannot be obtained on the very first dial of Attach is Attach's error; on a reconnect it is a failed dial.
-func (a *Attachment) connect(first, immediate bool) (*interactConn, error) {
+func (a *Attachment) connect(ctx context.Context, first, immediate bool) (*interactConn, error) {
 	retry := a.process.sandbox.client.tr.retry
 	dials := 0
 	for {
@@ -145,19 +143,19 @@ func (a *Attachment) connect(first, immediate bool) (*interactConn, error) {
 			return nil, fmt.Errorf("sandbox: attach to process %s: %d dials failed: %w", a.process.id, a.failures, a.lastErr)
 		}
 		if (!first || dials > 0) && !immediate {
-			if err := sleep(a.ctx, backoff(retry, max(a.failures-1, 0))); err != nil {
-				return nil, a.endCauseOr(err)
+			if err := sleep(ctx, backoff(retry, max(a.failures-1, 0))); err != nil {
+				return nil, a.endCauseOr(ctx, err)
 			}
 		}
 		immediate = false
-		conn, err := a.process.dialInteract(a.ctx, a.cursor, a.positioned)
+		conn, err := a.process.dialInteract(ctx, a.cursor, a.positioned)
 		if err == nil {
 			return conn, nil
 		}
-		if cause := a.endCause(); cause != nil {
+		if cause := a.endCause(ctx); cause != nil {
 			return nil, cause
 		}
-		if err := a.classifyDialError(err, first && dials == 0); err != nil {
+		if err := a.classifyDialError(ctx, err, first && dials == 0); err != nil {
 			return nil, err
 		}
 		dials++
@@ -165,21 +163,18 @@ func (a *Attachment) connect(first, immediate bool) (*interactConn, error) {
 }
 
 // classifyDialError counts a failed dial and returns nil, or returns the error that ends the attachment.
-func (a *Attachment) classifyDialError(err error, firstDial bool) error {
+func (a *Attachment) classifyDialError(ctx context.Context, err error, firstDial bool) error {
 	var token *tokenError
-	var untrusted *untrustedDaemonError
 	var handshake *handshakeError
 	switch {
-	case errors.As(err, &untrusted):
-		return err
 	case errors.As(err, &token):
 		if firstDial {
 			return err
 		}
 	case errors.As(err, &handshake):
 		if handshake.answered {
-			if errRead := a.process.Refresh(a.ctx); errRead != nil {
-				return a.endCauseOr(errRead)
+			if errRead := a.process.Refresh(ctx); errRead != nil {
+				return a.endCauseOr(ctx, errRead)
 			}
 		}
 	default:
@@ -198,13 +193,13 @@ type serveOutcome struct {
 	cause     error
 }
 
-func (a *Attachment) run(conn *interactConn) {
+func (a *Attachment) run(ctx context.Context, conn *interactConn) {
 	tr := a.process.sandbox.client.tr
 	threshold := max(tr.retry.MaxDelay, tr.attachIdleTimeout)
 	var outcome serveOutcome
 	for {
 		dialedAt, deliveriesBefore := time.Now(), a.deliveries
-		outcome = a.serve(conn)
+		outcome = a.serve(ctx, conn)
 		if !outcome.reconnect {
 			break
 		}
@@ -217,7 +212,7 @@ func (a *Attachment) run(conn *interactConn) {
 			a.lastErr = outcome.cause
 		}
 		a.positioned = true
-		next, err := a.connect(false, outcome.expired && healthy)
+		next, err := a.connect(ctx, false, outcome.expired && healthy)
 		if err != nil {
 			outcome = serveOutcome{err: err}
 			break
@@ -242,7 +237,7 @@ func (a *Attachment) record(outcome serveOutcome) {
 	a.signalLocked()
 }
 
-func (a *Attachment) serve(conn *interactConn) serveOutcome {
+func (a *Attachment) serve(ctx context.Context, conn *interactConn) serveOutcome {
 	a.mu.Lock()
 	a.conn = conn
 	a.sizeSent = false
@@ -250,13 +245,13 @@ func (a *Attachment) serve(conn *interactConn) serveOutcome {
 	a.signalLocked()
 	a.mu.Unlock()
 
-	connCtx, stop := context.WithCancel(a.ctx)
+	connCtx, stop := context.WithCancel(ctx)
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
 		a.write(connCtx, conn)
 	}()
-	outcome := a.read(conn)
+	outcome := a.read(ctx, conn)
 	stop()
 	_ = conn.ws.CloseNow()
 	<-writerDone
@@ -277,16 +272,16 @@ var (
 )
 
 // readFrame reads the next frame; a connection that sends nothing for the idle timeout is given up on, since the server's heartbeats keep a live one talking.
-func (a *Attachment) readFrame(conn *interactConn) (websocket.MessageType, []byte, error) {
+func (a *Attachment) readFrame(ctx context.Context, conn *interactConn) (websocket.MessageType, []byte, error) {
 	idle := a.process.sandbox.client.tr.attachIdleTimeout
 	if idle <= 0 {
-		kind, data, err := conn.ws.Read(a.ctx)
+		kind, data, err := conn.ws.Read(ctx)
 		return kind, data, endedWithoutOutput(err)
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, idle)
+	readCtx, cancel := context.WithTimeout(ctx, idle)
 	defer cancel()
-	kind, data, err := conn.ws.Read(ctx)
-	if err != nil && a.ctx.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	kind, data, err := conn.ws.Read(readCtx)
+	if err != nil && ctx.Err() == nil && errors.Is(readCtx.Err(), context.DeadlineExceeded) {
 		return kind, data, errIdleConnection
 	}
 	return kind, data, endedWithoutOutput(err)
@@ -299,12 +294,12 @@ func endedWithoutOutput(err error) error {
 	return fmt.Errorf("%w: %v", errEndedWithoutOutput, err)
 }
 
-func (a *Attachment) read(conn *interactConn) serveOutcome {
+func (a *Attachment) read(ctx context.Context, conn *interactConn) serveOutcome {
 	resumed := a.positioned
 	for {
-		kind, data, err := a.readFrame(conn)
+		kind, data, err := a.readFrame(ctx, conn)
 		if err != nil {
-			if cause := a.endCause(); cause != nil {
+			if cause := a.endCause(ctx); cause != nil {
 				return serveOutcome{err: cause}
 			}
 			return serveOutcome{reconnect: true, cause: err}
@@ -318,7 +313,7 @@ func (a *Attachment) read(conn *interactConn) serveOutcome {
 		}
 		switch {
 		case frame.Chunk != nil:
-			if outcome := a.deliver(frame.Chunk); outcome != nil {
+			if outcome := a.deliver(ctx, frame.Chunk); outcome != nil {
 				return *outcome
 			}
 		case frame.Exited != nil:
@@ -341,7 +336,7 @@ func (a *Attachment) read(conn *interactConn) serveOutcome {
 }
 
 // deliver hands a chunk to the reader, dropping a replayed one; it returns an outcome when the attachment ended or the frame is invalid.
-func (a *Attachment) deliver(wireChunk *wire.ProcessOutputChunk) *serveOutcome {
+func (a *Attachment) deliver(ctx context.Context, wireChunk *wire.ProcessOutputChunk) *serveOutcome {
 	sequence, err := strconv.ParseUint(wireChunk.StreamSequence, 10, 64)
 	if err != nil {
 		return &serveOutcome{err: fmt.Errorf("sandbox: decode interact frame: %w", err)}
@@ -352,8 +347,8 @@ func (a *Attachment) deliver(wireChunk *wire.ProcessOutputChunk) *serveOutcome {
 	chunk := ProcessOutputChunk{Stream: OutputStream(wireChunk.Stream), Data: wireChunk.Data, StreamSequence: sequence}
 	select {
 	case a.chunks <- chunk:
-	case <-a.ctx.Done():
-		return &serveOutcome{err: context.Cause(a.ctx)}
+	case <-ctx.Done():
+		return &serveOutcome{err: context.Cause(ctx)}
 	}
 	a.cursor, a.positioned, a.received = sequence, true, true
 	a.failures = 0
@@ -434,7 +429,7 @@ func (a *Attachment) unusableLocked() error {
 	case a.finished:
 		return io.ErrClosedPipe
 	}
-	return context.Cause(a.ctx)
+	return nil
 }
 
 // writeStdin queues stdin and returns once all of p is queued; it blocks while 64 KiB of stdin waits to be sent, until frames are sent, the context ends or Close is called.
@@ -463,7 +458,6 @@ func (a *Attachment) writeStdin(p []byte) (int, error) {
 		a.mu.Unlock()
 		select {
 		case <-changed:
-		case <-a.ctx.Done():
 		case <-a.done:
 		}
 	}
@@ -485,8 +479,7 @@ func (a *Attachment) endStdin() error {
 	return nil
 }
 
-// Stdin is the stdin of the process. Write queues stdin and returns once all of p is queued; it blocks while 64 KiB of stdin waits to be sent, until frames are sent, the context ends or the attachment is closed.
-// Close sends close_stdin after the stdin written before it, and again after every reconnect; closing it again is not an error, and a Write after Close fails with io.ErrClosedPipe.
+// Stdin returns a writer for the process's standard input (buffers up to 64 KiB); Close sends close_stdin.
 func (a *Attachment) Stdin() io.WriteCloser { return attachmentStdin{attachment: a} }
 
 type attachmentStdin struct{ attachment *Attachment }
@@ -495,7 +488,7 @@ func (s attachmentStdin) Write(p []byte) (int, error) { return s.attachment.writ
 
 func (s attachmentStdin) Close() error { return s.attachment.endStdin() }
 
-// Resize sends the new size of the terminal, and again after every reconnect.
+// Resize sends a terminal resize frame.
 func (a *Attachment) Resize(size ProcessTerminalSize) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -508,8 +501,7 @@ func (a *Attachment) Resize(size ProcessTerminalSize) error {
 	return nil
 }
 
-// OutputChunked yields the output chunks in order and ends after the exit of the process; an error ends the iteration as its last item.
-// It is one of the forms that read the output once (see Output).
+// OutputChunked yields output chunks in order until process exit or error.
 func (a *Attachment) OutputChunked() iter.Seq2[ProcessOutputChunk, error] {
 	taken := a.output.take(outputChunked)
 	return func(yield func(ProcessOutputChunk, error) bool) {
@@ -532,7 +524,7 @@ func (a *Attachment) OutputChunked() iter.Seq2[ProcessOutputChunk, error] {
 	}
 }
 
-// Wait discards the output that has not been read and returns how the process ended.
+// Wait discards any unread output and returns the process exit.
 func (a *Attachment) Wait() (ProcessExit, error) {
 	for range a.chunks {
 	}
@@ -545,7 +537,7 @@ func (a *Attachment) Wait() (ProcessExit, error) {
 	return ProcessExit{}, a.err
 }
 
-// Close sends a normal closure, waits at most a second for the peer's answer, and ends the attachment; the process keeps running.
+// Close detaches from the process without stopping it.
 func (a *Attachment) Close() error {
 	a.mu.Lock()
 	if a.closed {
