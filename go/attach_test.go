@@ -111,7 +111,7 @@ func gatedHandshake(t *testing.T, next http.HandlerFunc) (handler http.HandlerFu
 func subprotocols(header http.Header) []string {
 	var offered []string
 	for _, line := range header.Values("Sec-WebSocket-Protocol") {
-		for _, protocol := range strings.Split(line, ",") {
+		for protocol := range strings.SplitSeq(line, ",") {
 			offered = append(offered, strings.TrimSpace(protocol))
 		}
 	}
@@ -1392,12 +1392,10 @@ func TestAttachmentIsSafeForConcurrentWriteResizeOutputChunkedAndClose(t *testin
 	writeErr := make(chan error, 1)
 	run := func(body func()) {
 		started.Add(1)
-		finished.Add(1)
-		go func() {
-			defer finished.Done()
+		finished.Go(func() {
 			started.Done()
 			body()
-		}()
+		})
 	}
 	run(func() {
 		for {
@@ -1625,13 +1623,11 @@ func TestAttachmentConcurrentCloseCallsBothReturnAfterTheEnd(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := attachment.Close(); err != nil {
 				t.Errorf("Close: %v", err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

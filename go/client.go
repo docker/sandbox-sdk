@@ -79,6 +79,7 @@ type Client struct {
 	Secrets   *SecretsClient
 	Kits      *KitsClient
 	Volumes   *VolumesClient
+	Policies  *PoliciesClient
 }
 
 // NewCloudClient builds a client for the hosted API.
@@ -158,5 +159,6 @@ func newClient(o options) (*Client, error) {
 	secrets := &SecretsClient{tr: tr, features: features, concurrencyChecks: o.concurrencyChecks, local: o.deployment.isLocal()}
 	sandboxes := &SandboxesClient{tr: tr, features: features, concurrencyChecks: o.concurrencyChecks, kits: kits, secrets: secrets}
 	volumes := &VolumesClient{tr: tr, features: features, concurrencyChecks: o.concurrencyChecks}
-	return &Client{Features: features, Sandboxes: sandboxes, Secrets: secrets, Kits: kits, Volumes: volumes}, nil
+	policies := &PoliciesClient{tr: tr, features: features, concurrencyChecks: o.concurrencyChecks}
+	return &Client{Features: features, Sandboxes: sandboxes, Secrets: secrets, Kits: kits, Volumes: volumes, Policies: policies}, nil
 }

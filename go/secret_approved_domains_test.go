@@ -21,7 +21,10 @@ const approvedDomainsPath = "/v0/secrets/sec1/approved-domains"
 
 func approvedDomainsJSON(t *testing.T, etag string, domains ...string) string {
 	t.Helper()
-	encoded, err := json.Marshal(append([]string{}, domains...))
+	if domains == nil {
+		domains = []string{}
+	}
+	encoded, err := json.Marshal(domains)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +98,18 @@ func TestSecretsReplaceApprovedDomainsWithoutDomainsSendsAnEmptySet(t *testing.T
 		writeJSON(w, http.StatusOK, approvedDomainsJSON(t, "d0"))
 	})
 	if _, err := client.Secrets.ReplaceApprovedDomains(context.Background(), "sec1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if body := log.all()[0].body; body != `{"domains":[]}` {
+		t.Fatalf("body = %s", body)
+	}
+}
+
+func TestSecretsReplaceApprovedDomainsWithAnEmptySliceSendsAnEmptySet(t *testing.T) {
+	client, log := secretsClient(t, approvedDomainsFeaturesJSON, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, approvedDomainsJSON(t, "d0"))
+	})
+	if _, err := client.Secrets.ReplaceApprovedDomains(context.Background(), "sec1", []string{}); err != nil {
 		t.Fatal(err)
 	}
 	if body := log.all()[0].body; body != `{"domains":[]}` {

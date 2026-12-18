@@ -93,6 +93,10 @@ var (
 	ErrSecretManagedBySandbox  = errors.New("sandbox: the secret belongs to a sandbox")
 	ErrServiceTypeInUse        = errors.New("sandbox: a secret already exists for the service type")
 	ErrVolumeAttached          = errors.New("sandbox: the volume is attached to a sandbox")
+	// ErrPolicyUnknown means a policy ID does not exist or cannot be attached by the caller, such as one given to a sandbox creation.
+	ErrPolicyUnknown = errors.New("sandbox: the policy does not exist")
+	// ErrPolicyManagedBySandbox means the policy belongs to a sandbox, so it cannot be changed, deleted or attached.
+	ErrPolicyManagedBySandbox = errors.New("sandbox: the policy belongs to a sandbox")
 	// ErrOutcomeUnknown is a 504 OUTCOME_UNKNOWN: replay with WithIdempotencyKey(apiErr.IdempotencyKey).
 	ErrOutcomeUnknown = errors.New("sandbox: the outcome of the call is unknown")
 )
@@ -138,6 +142,8 @@ var reasonSentinels = map[string]error{
 	"SECRET_MANAGED_BY_SANDBOX": ErrSecretManagedBySandbox,
 	"SERVICE_TYPE_IN_USE":       ErrServiceTypeInUse,
 	"VOLUME_ATTACHED":           ErrVolumeAttached,
+	"POLICY_UNKNOWN":            ErrPolicyUnknown,
+	"POLICY_MANAGED_BY_SANDBOX": ErrPolicyManagedBySandbox,
 }
 
 // Is matches the sentinels of the API's codes and reasons.

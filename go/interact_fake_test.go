@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -191,7 +192,7 @@ type interactServer struct {
 func (s *interactServer) handshakeHeaders() []http.Header {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]http.Header(nil), s.handshakes...)
+	return slices.Clone(s.handshakes)
 }
 
 func (s *interactServer) handshakePath(i int) (path, query string) {
