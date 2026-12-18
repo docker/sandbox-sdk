@@ -1677,24 +1677,6 @@ func (e InteractProcessParamsSecWebSocketVersion) Valid() bool {
 	}
 }
 
-// Defines values for GetProcessOutputParamsOldestAvailable.
-const (
-	GetProcessOutputParamsOldestAvailableFalse GetProcessOutputParamsOldestAvailable = "false"
-	GetProcessOutputParamsOldestAvailableTrue  GetProcessOutputParamsOldestAvailable = "true"
-)
-
-// Valid indicates whether the value is a known member of the GetProcessOutputParamsOldestAvailable enum.
-func (e GetProcessOutputParamsOldestAvailable) Valid() bool {
-	switch e {
-	case GetProcessOutputParamsOldestAvailableFalse:
-		return true
-	case GetProcessOutputParamsOldestAvailableTrue:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ListSchedulesParamsOrderBy.
 const (
 	ListSchedulesParamsOrderByCreatedAt    ListSchedulesParamsOrderBy = "created_at"
@@ -2366,9 +2348,6 @@ type Info = string
 
 // InteractAttach defines model for InteractAttach.
 type InteractAttach struct {
-	// OldestAvailable A host may not support it; the attach then fails with a failure frame whose `code` is `unsupported`.
-	OldestAvailable *bool `json:"oldest_available,omitempty"`
-
 	// ProcessId Must equal the `process_id` of the URL.
 	ProcessId string `json:"process_id"`
 
@@ -2771,7 +2750,7 @@ type Policy struct {
 	// UnderscoreInfo Advisory hint for humans and agents; human-readable and never machine-parsed.
 	UnderscoreInfo Info `json:"_info"`
 
-	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account, including sandboxes created outside `/v0`, from the moment it is written. A sandbox is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So the deny rules of an `all_sandboxes` policy apply to every sandbox, and its allow rules admit their destinations on every sandbox where no governing policy denies them. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
+	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account that attaches no policy, including sandboxes created outside `/v0`, from the moment it is written. A sandbox that attaches no policy is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So on such a sandbox the deny rules of an `all_sandboxes` policy apply, and its allow rules admit their destinations where no governing policy denies them. A sandbox created with `policy_ids` is governed by the attached policies instead of the `all_sandboxes` ones, together with the policies of other layers, such as `org`; do not rely on the deny rules of an `all_sandboxes` policy there. `GET /v0/sandboxes/{sandbox_id}/network-policy` shows what governs a sandbox. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
 	AppliesTo PolicyAppliesTo `json:"applies_to"`
 
 	// Approval The approval gate of the policy. `none`: no gate. `persistent`: an approval is remembered. `per_request` and `unspecified` are read-only: the policy service reports them and a write that sends them is refused with 400.
@@ -2803,7 +2782,7 @@ type Policy struct {
 	UpdatedAt time.Time    `json:"updated_at"`
 }
 
-// PolicyAppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account, including sandboxes created outside `/v0`, from the moment it is written. A sandbox is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So the deny rules of an `all_sandboxes` policy apply to every sandbox, and its allow rules admit their destinations on every sandbox where no governing policy denies them. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
+// PolicyAppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account that attaches no policy, including sandboxes created outside `/v0`, from the moment it is written. A sandbox that attaches no policy is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So on such a sandbox the deny rules of an `all_sandboxes` policy apply, and its allow rules admit their destinations where no governing policy denies them. A sandbox created with `policy_ids` is governed by the attached policies instead of the `all_sandboxes` ones, together with the policies of other layers, such as `org`; do not rely on the deny rules of an `all_sandboxes` policy there. `GET /v0/sandboxes/{sandbox_id}/network-policy` shows what governs a sandbox. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
 type PolicyAppliesTo string
 
 // PolicyApproval The approval gate of the policy. `none`: no gate. `persistent`: an approval is remembered. `per_request` and `unspecified` are read-only: the policy service reports them and a write that sends them is refused with 400.
@@ -2814,7 +2793,7 @@ type PolicyApprovalWrite string
 
 // PolicyCreateRequest defines model for PolicyCreateRequest.
 type PolicyCreateRequest struct {
-	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account, including sandboxes created outside `/v0`, from the moment it is written. A sandbox is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So the deny rules of an `all_sandboxes` policy apply to every sandbox, and its allow rules admit their destinations on every sandbox where no governing policy denies them. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
+	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account that attaches no policy, including sandboxes created outside `/v0`, from the moment it is written. A sandbox that attaches no policy is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So on such a sandbox the deny rules of an `all_sandboxes` policy apply, and its allow rules admit their destinations where no governing policy denies them. A sandbox created with `policy_ids` is governed by the attached policies instead of the `all_sandboxes` ones, together with the policies of other layers, such as `org`; do not rely on the deny rules of an `all_sandboxes` policy there. `GET /v0/sandboxes/{sandbox_id}/network-policy` shows what governs a sandbox. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
 	AppliesTo *PolicyAppliesTo `json:"applies_to,omitempty"`
 
 	// Approval The approval gate to set. `none` removes the gate and keeps the stored `experimental_modifiers`. Defaults to `none` on a create.
@@ -2892,7 +2871,7 @@ type PolicyManagedBy string
 
 // PolicyPatch JSON Merge Patch of a policy. Null values are rejected with 400.
 type PolicyPatch struct {
-	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account, including sandboxes created outside `/v0`, from the moment it is written. A sandbox is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So the deny rules of an `all_sandboxes` policy apply to every sandbox, and its allow rules admit their destinations on every sandbox where no governing policy denies them. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
+	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account that attaches no policy, including sandboxes created outside `/v0`, from the moment it is written. A sandbox that attaches no policy is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So on such a sandbox the deny rules of an `all_sandboxes` policy apply, and its allow rules admit their destinations where no governing policy denies them. A sandbox created with `policy_ids` is governed by the attached policies instead of the `all_sandboxes` ones, together with the policies of other layers, such as `org`; do not rely on the deny rules of an `all_sandboxes` policy there. `GET /v0/sandboxes/{sandbox_id}/network-policy` shows what governs a sandbox. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
 	AppliesTo *PolicyAppliesTo `json:"applies_to,omitempty"`
 
 	// Approval The approval gate to set. `none` removes the gate and keeps the stored `experimental_modifiers`. Defaults to `none` on a create.
@@ -2956,7 +2935,7 @@ type PolicyRuleWriteDecision string
 
 // PolicySummary defines model for PolicySummary.
 type PolicySummary struct {
-	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account, including sandboxes created outside `/v0`, from the moment it is written. A sandbox is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So the deny rules of an `all_sandboxes` policy apply to every sandbox, and its allow rules admit their destinations on every sandbox where no governing policy denies them. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
+	// AppliesTo `attached_sandboxes`: the policy governs only the sandboxes that attach it. `all_sandboxes`: the policy governs every sandbox of the account that attaches no policy, including sandboxes created outside `/v0`, from the moment it is written. A sandbox that attaches no policy is governed by all the policies that apply to it together: a destination any of them denies is denied; otherwise one any of them allows is allowed. So on such a sandbox the deny rules of an `all_sandboxes` policy apply, and its allow rules admit their destinations where no governing policy denies them. A sandbox created with `policy_ids` is governed by the attached policies instead of the `all_sandboxes` ones, together with the policies of other layers, such as `org`; do not rely on the deny rules of an `all_sandboxes` policy there. `GET /v0/sandboxes/{sandbox_id}/network-policy` shows what governs a sandbox. Defaults to `attached_sandboxes` on a create; an update changes it only when the patch names it.
 	AppliesTo PolicyAppliesTo `json:"applies_to"`
 
 	// Approval The approval gate of the policy. `none`: no gate. `persistent`: an approval is remembered. `per_request` and `unspecified` are read-only: the policy service reports them and a write that sends them is refused with 400.
@@ -3075,7 +3054,7 @@ type Process struct {
 	// Etag Revision of the resource without quotes; the `ETag` header carries the quoted form. Visible ASCII except the double quote, as RFC 9110 opaque-tag characters.
 	Etag *ETagValue `json:"etag,omitempty"`
 
-	// ExitCode Present once the process has exited.
+	// ExitCode Present when the process has ended. If a local command fails to start, the daemon reports `126` for an unknown user or `127` for other startup failures. A command that ran can also return either code. The local daemon reports `-1` when it cannot determine the exit status, for example if the sandbox stops. Check `exited.reason` in the process output when available.
 	ExitCode *int32 `json:"exit_code,omitempty"`
 	Id       string `json:"id"`
 	Label    string `json:"label"`
@@ -3103,8 +3082,10 @@ type ProcessExecRequest struct {
 // ProcessExecResult defines model for ProcessExecResult.
 type ProcessExecResult struct {
 	// UnderscoreInfo Advisory hint for humans and agents; human-readable and never machine-parsed.
-	UnderscoreInfo Info  `json:"_info"`
-	ExitCode       int32 `json:"exit_code"`
+	UnderscoreInfo Info `json:"_info"`
+
+	// ExitCode If a local command fails to start, the daemon reports `126` for an unknown user or `127` for other startup failures. A command that ran can also return either code. Check `stderr` for the cause.
+	ExitCode int32 `json:"exit_code"`
 
 	// Incomplete True when combined stdout and stderr exceeded 4 MiB and were truncated.
 	Incomplete bool `json:"incomplete"`
@@ -3118,6 +3099,7 @@ type ProcessExecResult struct {
 
 // ProcessExit defines model for ProcessExit.
 type ProcessExit struct {
+	// ExitCode If a local command fails to start, the daemon reports `126` for an unknown user or `127` for other startup failures. A command that ran can also return either code. The local daemon reports `-1` when it cannot determine the exit status, for example if the sandbox stops. Check `reason` when available.
 	ExitCode int32   `json:"exit_code"`
 	Reason   *string `json:"reason,omitempty"`
 }
@@ -3130,7 +3112,7 @@ type ProcessItem struct {
 	// Etag Revision of the resource without quotes; the `ETag` header carries the quoted form. Visible ASCII except the double quote, as RFC 9110 opaque-tag characters.
 	Etag *ETagValue `json:"etag,omitempty"`
 
-	// ExitCode Present once the process has exited.
+	// ExitCode Present when the process has ended. If a local command fails to start, the daemon reports `126` for an unknown user or `127` for other startup failures. A command that ran can also return either code. The local daemon reports `-1` when it cannot determine the exit status, for example if the sandbox stops. Check `exited.reason` in the process output when available.
 	ExitCode *int32 `json:"exit_code,omitempty"`
 	Id       string `json:"id"`
 	Label    string `json:"label"`
@@ -3439,7 +3421,7 @@ type SandboxCreateRequest struct {
 	OnTimeout *SandboxOnTimeout      `json:"on_timeout,omitempty"`
 	Platform  *SandboxCreatePlatform `json:"platform,omitempty"`
 
-	// PolicyIds Ids of existing policies (`GET /v0/policies`) to attach to the sandbox, at most 16, without duplicates; no route accepts inline policy content. Accepted only where `sandbox.create` lists `policy_ids` in its feature `inputs`; on any other host a request carrying it is refused with 400 `unsupported`. After the kit and binding checks and before the sandbox is created, each id is read as `GET /v0/policies/{policy_id}` reads it: an id that names no policy of the caller is refused with 400 `invalid_argument`, `details.reason` `POLICY_UNKNOWN` and `details.field` `policy_ids[<i>]`, and one whose `managed_by` is `sandbox` with 400 `invalid_argument`, `details.reason` `POLICY_MANAGED_BY_SANDBOX` on the same field; nothing is created. A failure of that read is answered as on the policy routes (for example 503 `unavailable` or 504 `deadline_exceeded`), never with `POLICY_UNKNOWN`; any other refusal of the attach by the sandbox service, such as an account that cannot attach policies or a policy deleted in between, answers 409 `conflict`. Attaching does not replace the account's policies whose `applies_to` is `all_sandboxes`, such as the default `Open`: the sandbox is governed by the attached policies and those together, so a destination any of them denies is denied and one any of them allows is allowed. An attached deny rule therefore takes effect, while an attached allow rule narrows nothing such a policy allows. `GET /v0/sandboxes/{sandbox_id}/network-policy` shows what applies, the attached rules under layer `attached`. Sandbox reads do not return `policy_ids`.
+	// PolicyIds Ids of existing policies (`GET /v0/policies`) to attach to the sandbox, at most 16, without duplicates; no route accepts inline policy content. Accepted only where `sandbox.create` lists `policy_ids` in its feature `inputs`; on any other host a request carrying it is refused with 400 `unsupported`. After the kit and binding checks and before the sandbox is created, each id is read as `GET /v0/policies/{policy_id}` reads it: an id that names no policy of the caller is refused with 400 `invalid_argument`, `details.reason` `POLICY_UNKNOWN` and `details.field` `policy_ids[<i>]`, and one whose `managed_by` is `sandbox` with 400 `invalid_argument`, `details.reason` `POLICY_MANAGED_BY_SANDBOX` on the same field; nothing is created. A failure of that read is answered as on the policy routes (for example 503 `unavailable` or 504 `deadline_exceeded`), never with `POLICY_UNKNOWN`; any other refusal of the attach by the sandbox service, such as an account that cannot attach policies or a policy deleted in between, answers 409 `conflict`. Attaching takes the place, on this sandbox, of the account's policies whose `applies_to` is `all_sandboxes`, such as the default `Open`: their allow rules admit nothing on it. What it reaches is decided by the attached policies together with the policies of other layers, such as `org`. Do not rely on the deny rules of an `all_sandboxes` policy on such a sandbox; deny what it must not reach in an attached policy. `GET /v0/sandboxes/{sandbox_id}/network-policy` shows what applies, the attached rules under layer `attached`. Sandbox reads do not return `policy_ids`.
 	PolicyIds *SandboxPolicyIds `json:"policy_ids,omitempty"`
 
 	// Resources At least one of `cpus` and `memory_mib` is required. Omitted dimensions default to the workload kit's declaration, then to 2 CPUs and 4096 MiB.
@@ -4679,13 +4661,7 @@ type GetProcessOutputParams struct {
 
 	// MaxBytes Upper bound on the bytes returned, from 0 to 8388608 (8 MiB).
 	MaxBytes *int64 `form:"max_bytes,omitempty" json:"max_bytes,omitempty"`
-
-	// OldestAvailable Selects the oldest retained output when the host supports resume for this action (see `resume` in `/v0/features`). On a host without resume support, a non-empty value is rejected with 400 `unsupported`.
-	OldestAvailable *GetProcessOutputParamsOldestAvailable `form:"oldest_available,omitempty" json:"oldest_available,omitempty"`
 }
-
-// GetProcessOutputParamsOldestAvailable defines parameters for GetProcessOutput.
-type GetProcessOutputParamsOldestAvailable string
 
 // CreateSnapshotParams defines parameters for CreateSnapshot.
 type CreateSnapshotParams struct {

@@ -55,7 +55,11 @@ func (c *SecretsClient) replaceApprovedDomains(ctx context.Context, secretID str
 	if err := c.features.require(ctx, "secretapproveddomain.replace"); err != nil {
 		return SecretApprovedDomains{}, err
 	}
-	body, err := json.Marshal(wire.SecretApprovedDomainsWrite{Domains: append([]string{}, domains...)})
+	if domains == nil {
+		// The API wants [], not null, for no domains.
+		domains = []string{}
+	}
+	body, err := json.Marshal(wire.SecretApprovedDomainsWrite{Domains: domains})
 	if err != nil {
 		return SecretApprovedDomains{}, fmt.Errorf("sandbox: encode approved domains: %w", err)
 	}

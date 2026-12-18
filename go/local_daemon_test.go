@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -71,7 +72,7 @@ func recordingDaemon(t *testing.T, serve func(*testing.T, http.HandlerFunc) stri
 	return address, func() []string {
 		mu.Lock()
 		defer mu.Unlock()
-		return append([]string(nil), requests...)
+		return slices.Clone(requests)
 	}
 }
 

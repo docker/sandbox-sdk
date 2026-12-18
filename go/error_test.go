@@ -169,6 +169,8 @@ var reasonSentinels = []struct {
 	{"SANDBOX_NOT_RUNNING", sandbox.ErrorCodeConflict, sandbox.ErrSandboxNotRunning},
 	{"RATE_LIMITED", sandbox.ErrorCodeResourceExhausted, sandbox.ErrRateLimited},
 	{"BINDING_APPROVAL_REQUIRED", sandbox.ErrorCodeConflict, sandbox.ErrBindingApprovalRequired},
+	{"POLICY_UNKNOWN", sandbox.ErrorCodeInvalidArgument, sandbox.ErrPolicyUnknown},
+	{"POLICY_MANAGED_BY_SANDBOX", sandbox.ErrorCodeConflict, sandbox.ErrPolicyManagedBySandbox},
 }
 
 func TestReasonSentinelsMatchTheirReasonAndTheSentinelOfTheirCode(t *testing.T) {

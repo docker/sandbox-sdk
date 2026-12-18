@@ -801,14 +801,12 @@ func TestProcessIsSafeForConcurrentUse(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 24)
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = process.Info()
 			errs <- process.Refresh(context.Background())
 			_, err := process.Wait(context.Background())
 			errs <- err
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
